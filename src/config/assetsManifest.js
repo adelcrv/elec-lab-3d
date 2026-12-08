@@ -45,6 +45,19 @@ export const ASSETS_MANIFEST = Object.freeze({
     cfpaLogo: './assets/branding/cfpa_logo.jpg',
     sanaaCampaign: './assets/branding/sanaa_campaign.jpg'
   }),
+  edu: Object.freeze({
+    earthingRcd: './assets/edu/earthing_rcd.jpg',
+    rcdBreaker: './assets/edu/rcd_breaker.jpg',
+    ppeHelmet: './assets/edu/ppe_gloves_helmet.jpg',
+    ppeBoots: './assets/edu/ppe_workwear_boots.jpg',
+    efficiencyLed: './assets/edu/efficiency_led_panel.jpg',
+    toolsPliers: './assets/edu/tools_insulated_vde.jpg',
+    toolsMultimeter: './assets/edu/tools_multimeter.jpg',
+    toolsChaser: './assets/edu/tools_rotary_chaser.jpg',
+    toolsTrowel: './assets/edu/tools_mortar_plaster.jpg',
+    toolsLaser: './assets/edu/tools_laser_level.jpg',
+    careerElectrician: './assets/edu/career_electrician.jpg'
+  }),
   atlas: Object.freeze({
     size: 1024,
     paddingPx: 1,

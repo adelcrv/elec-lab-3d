@@ -59,7 +59,7 @@ if (fs.existsSync(srcRoot)) {
     copyDir(path.join(srcRoot, entry.name), path.join(WWW_DIR, 'src', entry.name));
   }
 }
-for (const dir of ['assets/models', 'assets/textures', 'assets/branding']) {
+for (const dir of ['assets/models', 'assets/textures', 'assets/branding', 'assets/edu']) {
   const s = path.join(WEB_SOURCE, dir);
   if (fs.existsSync(s)) copyDir(s, path.join(WWW_DIR, dir));
 }
@@ -121,7 +121,7 @@ const capShimMarker = '<!-- eleclab-capacitor-shim -->';
 const capShimScript = `${capShimMarker}
   <style>
     #topBar { top: max(10px, env(safe-area-inset-top, 10px)) !important; }
-    #bottomDock { bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important; }
+    #bottomDock { bottom: calc(60px + max(8px, env(safe-area-inset-bottom, 8px))) !important; }
     #lampStatus, #mnaReadout, #safetyAlertPill, #wsTpBanner, #wsWireBox, #wsCatalogBox, #wsSelectedBar,
     #lessonsBtn, #resetCamBtn, .top-pill, #lessonsDrawer, .focus-chip, #drawer, #bottomBar {
       -webkit-backdrop-filter: none !important;

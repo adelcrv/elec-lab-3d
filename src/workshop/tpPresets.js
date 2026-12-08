@@ -219,8 +219,8 @@ export const TP_PRESETS = {
     parallelId: 'telerupteur',
     labReady: false,
     ready: true,
-    titleAr: 'تيليريبتور CX³ + مأخذ أرضي 2P+T 16A',
-    subAr: 'Télérupteur CX³ + ضاغطان بالتوازي + مأخذ 16A بالأرضي PE',
+    titleAr: 'تيليريبتور صنعة 2 + مأخذ أرضي 2P+T 16A',
+    subAr: 'Télérupteur SN2 + ضاغطان بالتوازي + مأخذ 16A بالأرضي PE',
     goalAr: 'أسّس دارتَين مستقلتين تحت التفاضلي: قاطع 10A للتيليريبتور بضاغطين على التفرع (1.5mm²)، وقاطع 16A لمأخذ 2P+T مؤرّض بـ PE (2.5mm²).',
     testHintAr: 'اضغط 👆 تشغيل: اختبر تبديل المصباح من كلا الضاغطين، وتغذية المأخذ 230V~ مع الأرضي.',
     components: [

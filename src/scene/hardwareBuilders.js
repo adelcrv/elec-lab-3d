@@ -14,6 +14,7 @@ import { buildWorkboardRig } from './prefabs/workboardFactory.js';
 import { buildJBoxBoxEnclosure, createWago221Visual } from './prefabs/wagoAndJBoxFactory.js';
 import { buildE27LampRig } from './prefabs/fieldDevicesFactory.js';
 import { ASSETS_MANIFEST } from '../config/assetsManifest.js';
+import { drawSanaaBrandMark } from './sanaaBrandStamp.js';
 
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath(ASSETS_MANIFEST.dracoDecoderPath);
@@ -24,16 +25,17 @@ function drawUpperCanvas() {
   const c = document.createElement('canvas');
   c.width = 1020; c.height = 420;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#d81e05';
-  ctx.fillRect(42, 42, 48, 125);
-  ctx.fillRect(98, 42, 48, 48);
-  ctx.fillRect(98, 119, 48, 48);
-  ctx.font = '900 112px Arial, sans-serif';
-  ctx.textBaseline = 'top';
-  ctx.fillText('legrand', 165, 44);
+  drawSanaaBrandMark(ctx, 40, 38, 600, 152, {
+    badgeBg: '#0f256e',
+    accentGold: '#f59e0b',
+    textColor: '#0f256e',
+    subColor: '#f59e0b'
+  });
   ctx.fillStyle = '#1f2937';
-  ctx.font = '800 118px Arial, sans-serif';
-  ctx.fillText('DNX³', 42, 222);
+  ctx.font = '800 108px Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('SN2-MCB', 42, 224);
   ctx.fillStyle = '#111827';
   ctx.font = '900 128px Arial, sans-serif';
   ctx.fillText('C10', 735, 212);
@@ -147,17 +149,18 @@ function drawRcdUpperCanvas() {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 360;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#d81e05';
-  ctx.fillRect(36, 30, 36, 94);
-  ctx.fillRect(78, 30, 36, 36);
-  ctx.fillRect(78, 88, 36, 36);
-  ctx.font = '900 84px Arial, sans-serif';
-  ctx.textBaseline = 'top';
-  ctx.fillText('legrand', 132, 32);
+  drawSanaaBrandMark(ctx, 32, 22, 460, 108, {
+    badgeBg: '#0f256e',
+    accentGold: '#f59e0b',
+    textColor: '#0f256e',
+    subColor: '#f59e0b'
+  });
 
   ctx.fillStyle = '#1f2937';
-  ctx.font = '800 80px Arial, sans-serif';
-  ctx.fillText('DX³-ID', 36, 155);
+  ctx.font = '800 76px Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('SN2-ID', 36, 155);
 
   ctx.fillStyle = '#0f172a';
   ctx.font = '900 86px Arial, sans-serif';
@@ -833,11 +836,13 @@ export function buildSwitches({ circuit1Group, circuit2Group, circuit3Group, mat
   function drawSwitchLogoCanvas(textColor = '#64748b') {
     const ctx = swLogoCanvas.getContext('2d');
     ctx.clearRect(0, 0, swLogoCanvas.width, swLogoCanvas.height);
-    ctx.fillStyle = textColor;
-    ctx.font = '700 58px Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('legrand', 256, 66);
+    drawSanaaBrandMark(ctx, 256, 16, 320, 96, {
+      badgeBg: '#0f256e',
+      accentGold: '#f59e0b',
+      textColor,
+      subColor: '#d97706',
+      centered: true
+    });
   }
   drawSwitchLogoCanvas('#64748b');
   const swLogoTex = new THREE.CanvasTexture(swLogoCanvas);

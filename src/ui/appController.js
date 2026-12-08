@@ -20,6 +20,7 @@ import {
 import { createWiringManager } from '../scene/wiringManager.js';
 import { CURRICULUM_SECTIONS } from './curriculumData.js';
 import { initBrandIntro } from './brandIntro.js';
+import { initEduPortal } from '../edu/eduPortalController.js';
 import { createWorkshopController } from '../workshop/workshopController.js';
 import {
   playBlocked,
@@ -1406,6 +1407,16 @@ export async function startApp() {
       syncEngineInputs();
       const snap = mnaEngine.runSteps(3, 0.01);
       applyMnaSnapshotToView(snap);
+    });
+
+    initEduPortal({
+      onSelectTab: () => markRenderDirty(200),
+      onAction: (action) => {
+        if (action === 'goLabLeakTest') {
+          if (workshopCtrl.isActive()) exitWorkshopMode();
+          document.getElementById('faultLeakBtn')?.click();
+        }
+      }
     });
 
     faultLooseBtn.addEventListener('click', () => {

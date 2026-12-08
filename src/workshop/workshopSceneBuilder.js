@@ -855,7 +855,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       flag.rotation.z = Math.PI / 2;
       flag.position.set(35, 0, 0);
       ref.tlFlagMat = flagMat;
-      const badgeTL = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(14, 7)), getTermBadgeMat('TL 16A', '#4338ca'));
+      const badgeTL = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(15, 7)), getTermBadgeMat('صنعة2 TL', '#1e3a8a'));
       badgeTL.rotation.y = Math.PI / 2;
       badgeTL.position.set(31.8, 12, 0);
       grp.add(clip, flag, badgeTL);
@@ -922,7 +922,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       const armMat = trackDynMat(new THREE.MeshStandardMaterial({ color: comp.isClosed ? 0x22c55e : 0x38bdf8, roughness: 0.3 }));
       const arm = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(7, 18, 22)), armMat);
       arm.position.set(comp.isClosed ? 30 : 34.5, 0, 0);
-      const badgeKm = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(18, 8)), getTermBadgeMat('KM 25A', '#0f766e'));
+      const badgeKm = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(18, 8)), getTermBadgeMat('صنعة2 KM', '#0f256e'));
       badgeKm.rotation.y = Math.PI / 2;
       badgeKm.position.set(32.5, -14, 0);
       grp.add(new THREE.Mesh(chasGeo, matSys.materials[2]), hood, arm, badgeKm);

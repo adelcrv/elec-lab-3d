@@ -927,7 +927,7 @@ export function createWorkshopController({
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'ws-lib-card' + (placingKind === item.kind ? ' active' : '');
-        card.innerHTML = `<span class="ws-lib-title">${item.shortAr}</span><span class="ws-lib-desc">${item.descAr}</span>`;
+        card.innerHTML = `<span class="sanaa-chip">صنعة 2</span><span class="ws-lib-title">${item.shortAr}</span><span class="ws-lib-desc">${item.descAr}</span>`;
         card.addEventListener('click', () => {
           placingKind = item.kind;
           renderCatalogBar();

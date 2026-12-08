@@ -18,7 +18,7 @@ const SLIDES = Object.freeze([
     pillIcon: ICON_SVG.cap,
     pillText: 'وزارة التكوين والتعليم المهنيين',
     visual: 'single-cfpa',
-    caption: 'تحت رعاية مديرية التكوين المهني لولاية تبسة',
+    caption: 'تحت رعاية مديرية التكوين والتعليم المهنيين لولاية تبسة',
     cardTone: 'blue',
     cardEyebrow: 'مركز التكوين المهني والتمهين',
     cardTitle: 'الشهيد براح محمد - الحمامات',
