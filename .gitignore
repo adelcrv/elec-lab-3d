@@ -1,0 +1,27 @@
+# Secrets, local env & Vercel local cache
+.vercel
+.env*
+
+# Dependencies & OS temp files
+node_modules/
+.DS_Store
+Thumbs.db
+-w
+*.log
+
+# Raw CAD, BIM, Revit, Unity & archives (~7.8 GB excluded)
+unity/
+backups/
+*.rvt
+*.zip
+BIMobject-*/
+assets/legrand-residential/
+disjoncteur_406771.txt
+
+# Legacy abandoned mobile build folder
+mobile/
+
+# Capacitor generated / local build outputs (kept reproducible via capacitor/scripts/sync-www.mjs)
+capacitor/node_modules/
+capacitor/www/
+capacitor/*.png

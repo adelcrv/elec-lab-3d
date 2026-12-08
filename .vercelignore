@@ -1,0 +1,21 @@
+*.rvt
+*.zip
+*.txt
+BIMobject-*
+backups
+unity
+assets/legrand-residential
+src/core
+tests
+scripts
+textures/Read me.txt
+textures/Modelec/Brushed Brass.jpg
+textures/Modelec/Modelec Matt Blue RL.jpg
+textures/Modelec/Modelec Old Bronze.jpg
+textures/Modelec/Modelec Sandblasted Brass.jpg
+textures/Modelec/Modelec Sandblasted Nickel.jpg
+node_modules
+parallel-app
+.git
+mobile
+capacitor

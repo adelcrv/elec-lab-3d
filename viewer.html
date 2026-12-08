@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Disjoncteur 406771 - 3D Lab</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='24' font-size='24'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/styles/main.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="topBar">
+    <div id="statusStack">
+      <div id="lampStatus" class="lit">مصباح الغرفة (LED): مضيء 💡</div>
+      <div id="mnaReadout">230.0V • 0.43A • 100W • 25.0°C</div>
+      <div id="safetyAlertPill"></div>
+      <div id="meterCard">
+        <div class="meter-sub" id="meterPairLabel">فاحص الجهد الرقمي — المس أي نقطة</div>
+        <div class="meter-lcd" id="meterLcd">--- V AC</div>
+        <div class="meter-sub" id="meterHint">انقر مجدداً على نقطتين لقياس الفرق (V_A − V_B)</div>
+      </div>
+    </div>
+    <div id="topActions">
+      <button id="flowBtn" class="top-pill flow-on" type="button">⚡ التيار</button>
+      <button id="meterBtn" class="top-pill" type="button">📟 ملتيمتر</button>
+      <button id="lessonsBtn" type="button">📚 الأقسام (1/15)</button>
+      <button id="resetCamBtn" type="button">⌖ تمركز</button>
+    </div>
+  </div>
+
+  <div id="lessonsBackdrop"></div>
+  <div id="lessonsDrawer">
+    <div class="lessons-head">
+      <span class="lessons-head-title">📚 أقسام الكهرباء المعمارية (15 قسماً)</span>
+      <button id="lessonsCloseBtn" type="button">إغلاق ✕</button>
+    </div>
+    <div id="lessonsToast"></div>
+    <div id="lessonsList"></div>
+  </div>
+
+  <div id="bottomDock">
+    <div id="focusRow">
+      <button class="focus-chip active" data-zone="all" type="button">⌖ الكل</button>
+      <button class="focus-chip" data-zone="panel" type="button">🔌 اللوحة</button>
+      <button class="focus-chip" data-zone="jbox" type="button">📦 التفرع</button>
+      <button class="focus-chip" data-zone="bottom" type="button">💡 الإضاءة</button>
+    </div>
+    <div id="drawer">
+      <div class="drawer-row">
+        <label for="labelInput">تسمية الملصق:</label>
+        <input id="labelInput" type="text" value="Éclairage" maxlength="16" placeholder="مثال: إنارة / Prises" />
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="rcdTestBtn" type="button" style="background:#b45309;">⚡ اختبار التفاضلي (TEST 30mA)</button>
+        <button class="action-btn" id="boxLidBtn" type="button">فتح علبة التفرع</button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="panelDoorBtn" type="button">إغلاق غطاء التوزيع</button>
+      </div>
+      <div class="screw-title">اختبارات الأعطال والحماية (محرك MNA):</div>
+      <div class="screw-actions">
+        <button class="action-btn" id="faultShortBtn" type="button" style="background:#991b1b;">⚡ قصر (MCB Trip)</button>
+        <button class="action-btn" id="faultLeakBtn" type="button" style="background:#1e40af;">🌊 تسرب 46mA (RCD)</button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="faultLooseBtn" type="button" style="background:#92400e;">🔥 برغي مرتخٍ (0.2)</button>
+      </div>
+      <div class="screw-title">تشطيب قاطعة الإنارة (خامات Modelec):</div>
+      <div class="finish-row" id="finishRow"></div>
+      <div class="screw-title">مفك البراغي وبراغي المرابط:</div>
+      <div class="screw-grid" id="screwGrid"></div>
+      <div class="screw-actions">
+        <button class="action-btn" id="tightenAllBtn" type="button">شد الكل</button>
+        <button class="action-btn" id="loosenAllBtn" type="button">فك الكل</button>
+      </div>
+      <div class="screw-title">تحريك وتدوير قطع الواغو (مدخل من جهة واحدة فقط):</div>
+      <div class="finish-row" id="wagoSelectRow"></div>
+      <div class="screw-actions">
+        <button class="action-btn" id="wagoRightBtn" type="button">يمين →</button>
+        <button class="action-btn" id="wagoUpBtn" type="button">أعلى ↑</button>
+        <button class="action-btn" id="wagoDownBtn" type="button">أسفل ↓</button>
+        <button class="action-btn" id="wagoLeftBtn" type="button">← يسار</button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="wagoRotateBtn" type="button" style="background:#0284c7;">🔄 تدوير جهة المداخل 90° (<span id="wagoDirLabel">أعلى ↑</span>)</button>
+        <button class="action-btn" id="wagoResetBtn" type="button">إرجاع الواغو</button>
+      </div>
+    </div>
+    <div id="bottomBar">
+      <button id="rcdBtn" class="dock-btn on" type="button">
+        <span class="dot"></span>
+        <span id="rcdText">التفاضلي: ON</span>
+      </button>
+      <button id="toggleBtn" class="dock-btn on" type="button">
+        <span class="dot"></span>
+        <span id="statusText">القاطع: ON</span>
+      </button>
+      <button id="wallSwitchBtn" class="dock-btn on" type="button">
+        <span class="dot"></span>
+        <span id="wallSwitchText">الإنارة: ON</span>
+      </button>
+      <button id="wallSwitch2Btn" class="dock-btn on" type="button" style="display:none;">
+        <span class="dot"></span>
+        <span id="wallSwitch2Text">إنارة 2: ON</span>
+      </button>
+      <button id="drawerToggleBtn" class="dock-btn neutral" type="button">الأدوات ▾</button>
+    </div>
+  </div>
+  <div id="error"></div>
+  <script type="module" src="./src/ui/appController.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "elec-lab-3d-capacitor",
+  "version": "1.0.0",
+  "description": "ElecLab 3D Capacitor WebView Offline Android App",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:www": "node scripts/sync-www.mjs",
+    "cap:sync": "npm run sync:www && npx cap sync android",
+    "android": "npm run cap:sync && npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/status-bar": "^9.0.2",
+    "three": "^0.170.0"
+  }
+}

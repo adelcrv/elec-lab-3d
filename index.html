@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Disjoncteur 406771 - 3D Lab</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='24' font-size='24'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/styles/main.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="topBar">
+    <div id="statusStack">
+      <div id="lampStatus" class="lit">مصباح الغرفة (LED): مضيء 💡</div>
+      <div id="mnaReadout">230.0V • 0.43A • 100W • 25.0°C</div>
+      <div id="safetyAlertPill"></div>
+      <div id="wsTpBanner" style="display:none;">
+        <div class="ws-tp-head">
+          <span id="wsTpTitle"></span>
+          <button id="wsTpExitBtn" type="button" title="إغلاق شريط التمرين">✕</button>
+        </div>
+        <div id="wsTpGoal" class="ws-tp-goal"></div>
+        <div class="ws-tp-actions">
+          <button id="wsTpVerifyBtn" class="ws-tp-btn primary" type="button">✅ فحص التركيب</button>
+          <button id="wsTpSolutionBtn" class="ws-tp-btn" type="button">👁️ الحل النموذجي</button>
+          <a id="wsTpParallelLink" class="ws-tp-btn link" href="./parallel.html?tp=1">📖 المخطط 2.5D</a>
+        </div>
+      </div>
+      <div id="wsLiveGuide" style="display:none;"></div>
+      <div id="wsSelectedBar" style="display:none;">
+        <span id="wsSelectedTitle"></span>
+        <button id="wsRatingBtn" class="ws-act-btn" type="button" style="display:none;"></button>
+        <button id="wsMoveBtn" class="ws-act-btn move" type="button">↔ نقل</button>
+        <button id="wsDeleteCompBtn" class="ws-act-btn danger" type="button">🗑 حذف</button>
+      </div>
+      <div id="meterCard">
+        <div class="meter-sub" id="meterPairLabel">فاحص الجهد الرقمي — المس أي نقطة</div>
+        <div class="meter-lcd" id="meterLcd" dir="ltr">--- V AC</div>
+        <div class="meter-sub" id="meterHint">انقر مجدداً على نقطتين لقياس الفرق (<span dir="ltr">V_A − V_B</span>)</div>
+      </div>
+    </div>
+    <div id="topActions">
+      <button id="menuBtn" class="top-pill" type="button" aria-label="القائمة">☰ القائمة</button>
+      <button id="wsLockBtn" class="top-pill ws-only" type="button" style="display:none;">🔓 حر</button>
+      <button id="wsFlipBtn" class="top-pill ws-only" type="button" style="display:none;">🔄 خلف اللوحة</button>
+      <button id="resetCamBtn" type="button" title="وسط اللوحة">🏠 وسط اللوحة</button>
+      <button id="wsHelpBtn" class="top-pill ws-only" type="button" style="display:none;" title="دليل الاستخدام">❓</button>
+    </div>
+  </div>
+
+  <div id="wsOnboardingModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="wsObTitle">
+    <div class="ws-ob-card">
+      <div class="ws-ob-head">
+        <span id="wsObTitle">🎓 مرحباً بك في الورشة الكهربائية الآمنة</span>
+        <button id="wsObSkipBtn" type="button">تخطي ✕</button>
+      </div>
+      <div id="wsObBody" class="ws-ob-body"></div>
+      <div class="ws-ob-foot">
+        <div id="wsObDots" class="ws-ob-dots"></div>
+        <button id="wsObNextBtn" type="button">التالي ←</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lessonsBackdrop"></div>
+  <div id="lessonsDrawer">
+    <div class="lessons-head">
+      <span class="lessons-head-title">القائمة الرئيسية</span>
+      <button id="lessonsCloseBtn" type="button">إغلاق ✕</button>
+    </div>
+    <div class="drawer-tabs" role="tablist">
+      <button class="drawer-tab active" data-drawer-tab="lessons" type="button">📚 التمارين (<span dir="ltr">6</span>)</button>
+      <button class="drawer-tab" data-drawer-tab="workshop" type="button">🛠️ الورشة 3D</button>
+      <button class="drawer-tab" data-drawer-tab="parallel" type="button">📖 المخطط 2.5D</button>
+      <button class="drawer-tab" data-drawer-tab="settings" type="button">⚙️ الأدوات</button>
+    </div>
+    <div id="lessonsToast"></div>
+    <div class="drawer-pane active" data-drawer-pane="lessons">
+      <div id="lessonsList"></div>
+    </div>
+    <div class="drawer-pane" data-drawer-pane="workshop">
+      <div class="drawer-section-grid">
+        <button id="workshopBtn" class="top-pill ws-entry" type="button">🛠️ الورشة الحرة</button>
+        <button id="wsSupplyBtn" class="top-pill ws-only" type="button" style="display:none;"><span dir="ltr">230V 1~</span></button>
+        <button class="dock-btn neutral ws-only" id="wsBoardBtn" type="button" style="display:none;">👁️ إخفاء اللوحة</button>
+        <button class="dock-btn neutral ws-only" id="wsCoverBtn" type="button" style="display:none;">📦 إغلاق العلبة</button>
+        <button class="dock-btn neutral ws-only" id="wsFinishBtn" type="button" style="display:none;">🎨 لون اللوحة</button>
+        <button class="dock-btn off ws-only" id="wsResetBtn" type="button" style="display:none;">🗑️ تصفير الورشة</button>
+      </div>
+    </div>
+    <div class="drawer-pane" data-drawer-pane="settings">
+      <div class="drawer-section-grid">
+        <button id="flowBtn" class="top-pill flow-on" type="button">⚡ إظهار التيار</button>
+        <button id="meterBtn" class="top-pill" type="button">📟 ملتيمتر القياس</button>
+        <button id="lessonsBtn" type="button" style="display:none;">📚 التمارين (<span dir="ltr">1/6</span>)</button>
+      </div>
+    </div>
+    <div class="drawer-pane" data-drawer-pane="parallel">
+      <div class="parallel-fallback-card">
+        <div class="parallel-card-badge">📖 طور الفهم والمخطط التفاعلي 2.5D</div>
+        <h3 class="parallel-card-title">المخططات التربوية التفاعلية — Legrand DX³</h3>
+        <p class="parallel-card-desc">
+          استوعب مسار الطور والمحايد والراجع عبر المخطط ثنائي الأبعاد (2.5D SVG) مع الصوت والحركة قبل الانتقال للتسليك العملي في الورشة 3D:
+        </p>
+        <ul class="parallel-card-list">
+          <li>💡 TP 01 &amp; TP 02: الإنارة البسيطة والمزدوجة</li>
+          <li>🔄 TP 03: دارة ذهاب وإياب (Va-et-Vient)</li>
+          <li>🔔 TP 04: دارة الجرس الكهربائي (Sonnerie 230V)</li>
+          <li>⏱️ TP 05: مؤقتة السلم (Minuterie 16A)</li>
+          <li>⚡ TP 06: تيليريبتور CX³ + مأخذ أرضي 2P+T 16A</li>
+        </ul>
+        <a id="openParallelBtn" class="top-pill ws-entry parallel-launch-btn" href="./parallel.html?tp=1">
+          📖 فتح طور الفهم والمخطط (2.5D)
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div id="bottomDock">
+    <div id="focusRow">
+      <button class="focus-chip active" data-zone="all" type="button">⌖ الكل</button>
+      <button class="focus-chip" data-zone="panel" type="button">🔌 اللوحة</button>
+      <button class="focus-chip" data-zone="jbox" type="button">📦 التفرع</button>
+      <button class="focus-chip" data-zone="bottom" type="button">💡 الإضاءة</button>
+    </div>
+    <div id="drawer">
+      <div class="drawer-row">
+        <label for="labelInput">تسمية الملصق:</label>
+        <input id="labelInput" type="text" value="Éclairage" maxlength="16" placeholder="مثال: إنارة / Prises" />
+      </div>
+      <div class="drawer-row">
+        <label for="brightnessRange">💡 شدة الإضاءة:</label>
+        <input id="brightnessRange" type="range" min="25" max="200" step="5" value="140" style="flex:1;accent-color:#facc15;cursor:pointer;" />
+        <span id="brightnessVal" style="color:#fde047;font-size:12px;font-weight:700;min-width:42px;text-align:left;">140%</span>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="rcdTestBtn" type="button" style="background:#b45309;">⚡ اختبار التفاضلي (TEST 30mA)</button>
+        <button class="action-btn" id="boxLidBtn" type="button">فتح علبة التفرع</button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="panelDoorBtn" type="button">إغلاق غطاء التوزيع</button>
+        <button class="action-btn" id="boardVisBtn" type="button">إخفاء لوحة العمل</button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="rearViewBtn" type="button" style="background:#0f766e;">🔄 تدوير اللوحة للخلف (180°)</button>
+      </div>
+      <div class="screw-title">لون لوحة العمل:</div>
+      <div class="finish-row" id="boardFinishRow"></div>
+      <div class="screw-title">اختبارات الأعطال والحماية الكهربائية:</div>
+      <div class="screw-actions">
+        <button class="action-btn" id="faultShortBtn" type="button" style="background:#991b1b;">⚡ محاكاة قصر الدارة</button>
+        <button class="action-btn" id="faultLeakBtn" type="button" style="background:#1e40af;">🌊 تسرب أرضي <span dir="ltr">46mA</span></button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="faultLooseBtn" type="button" style="background:#92400e;">🔥 برغي مرتخٍ (تماس ضعيف)</button>
+      </div>
+      <div class="screw-title">تشطيب قاطعة الإنارة (خامات Modelec):</div>
+      <div class="finish-row" id="finishRow"></div>
+      <div class="screw-title">مفك البراغي وبراغي المرابط:</div>
+      <div class="screw-grid" id="screwGrid"></div>
+      <div class="screw-actions">
+        <button class="action-btn" id="tightenAllBtn" type="button">شد الكل</button>
+        <button class="action-btn" id="loosenAllBtn" type="button">فك الكل</button>
+      </div>
+      <div class="screw-title">تحريك وتدوير قطع الواغو (مدخل من جهة واحدة فقط):</div>
+      <div class="finish-row" id="wagoSelectRow"></div>
+      <div class="screw-actions">
+        <button class="action-btn" id="wagoRightBtn" type="button">يمين →</button>
+        <button class="action-btn" id="wagoUpBtn" type="button">أعلى ↑</button>
+        <button class="action-btn" id="wagoDownBtn" type="button">أسفل ↓</button>
+        <button class="action-btn" id="wagoLeftBtn" type="button">← يسار</button>
+      </div>
+      <div class="screw-actions">
+        <button class="action-btn" id="wagoRotateBtn" type="button" style="background:#0284c7;">🔄 تدوير جهة المداخل 90° (<span id="wagoDirLabel">أعلى ↑</span>)</button>
+        <button class="action-btn" id="wagoResetBtn" type="button">إرجاع الواغو</button>
+      </div>
+    </div>
+    <div id="bottomBar">
+      <button id="rcdBtn" class="dock-btn on" type="button">
+        <span class="dot"></span>
+        <span id="rcdText">التفاضلي: ON</span>
+      </button>
+      <button id="toggleBtn" class="dock-btn on" type="button">
+        <span class="dot"></span>
+        <span id="statusText">القاطع: ON</span>
+      </button>
+      <button id="wallSwitchBtn" class="dock-btn on" type="button">
+        <span class="dot"></span>
+        <span id="wallSwitchText">الإنارة: ON</span>
+      </button>
+      <button id="wallSwitch2Btn" class="dock-btn on" type="button" style="display:none;">
+        <span class="dot"></span>
+        <span id="wallSwitch2Text">إنارة 2: ON</span>
+      </button>
+      <button id="drawerToggleBtn" class="dock-btn neutral" type="button">الأدوات ▾</button>
+    </div>
+    <div id="workshopDock" style="display:none;">
+      <div id="wsQuickFocusRow">
+        <button class="focus-chip" data-ws-view="all" type="button">⌖ الكل</button>
+        <button class="focus-chip" data-ws-view="din" type="button">🔌 القواطع</button>
+        <button class="focus-chip" data-ws-view="field" type="button">📦 التفرع والأحمال</button>
+        <button class="focus-chip" data-ws-view="rear" type="button">🔄 الخلف</button>
+      </div>
+      <div id="wsWireBox" style="display:none;">
+        <div id="wsWireHint">اضغط على أي مربط أو المس أي قطعة لاختيار مرابطها وتمديد السلك بحرية</div>
+        <div id="wsWireTermsRow" style="display:none;"></div>
+        <div id="wsWireRouteRow"></div>
+        <div id="wsWireColorsRow"></div>
+        <div id="wsWireDiaRow"></div>
+      </div>
+      <div id="wsCatalogBox" style="display:none;">
+        <div id="wsCatTabsRow"></div>
+        <div id="wsCatalogCardsRow"></div>
+      </div>
+      <div id="wsToolsRow">
+        <button class="dock-btn neutral active" data-ws-tool="interact" type="button">👆 تشغيل</button>
+        <button class="dock-btn neutral" data-ws-tool="place" type="button">➕ القطع</button>
+        <button class="dock-btn neutral" data-ws-tool="wire" type="button">🔌 تسليك</button>
+        <button class="dock-btn neutral" data-ws-tool="screwdriver" type="button">🪛 مفك</button>
+      </div>
+    </div>
+  </div>
+  <div id="error"></div>
+  <script>
+    (function () {
+      const menuBtn = document.getElementById('menuBtn');
+      const lessonsBtn = document.getElementById('lessonsBtn');
+      const tabs = document.querySelectorAll('.drawer-tab');
+      const panes = document.querySelectorAll('.drawer-pane');
+      if (menuBtn && lessonsBtn) {
+        menuBtn.addEventListener('click', () => lessonsBtn.click());
+      }
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const target = tab.dataset.drawerTab;
+          tabs.forEach((t) => t.classList.toggle('active', t === tab));
+          panes.forEach((p) => p.classList.toggle('active', p.dataset.drawerPane === target));
+        });
+      });
+    })();
+  </script>
+  <script type="module" src="./src/ui/appController.js"></script>
+</body>
+</html>

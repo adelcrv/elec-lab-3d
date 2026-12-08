@@ -1,0 +1,11 @@
+{
+  "name": "nf-c15-100-3d-electrical-lab",
+  "version": "1.0.0",
+  "description": "Interactive 3D NF C 15-100 Architectural Electrical Engineering Simulator ready for Android Capacitor WebView",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/simulation.test.ts",
+    "build:core": "node scripts/build-core-js.mjs",
+    "build:parallel": "node parallel-app/build.js"
+  }
+}

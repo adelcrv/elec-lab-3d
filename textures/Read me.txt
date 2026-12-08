@@ -1,0 +1,2 @@
+Please store this file of textures of the project in this path: 
+C:\Program Files (x86)\Common Files\Autodesk Shared\Materials\Textures\Modelec

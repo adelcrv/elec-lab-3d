@@ -1,0 +1,16 @@
+{
+  "appId": "com.eleclab3d.webview",
+  "appName": "ElecLab 3D",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#181c20",
+    "webContentsDebuggingEnabled": true
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": true,
+      "style": "DARK"
+    }
+  }
+}
