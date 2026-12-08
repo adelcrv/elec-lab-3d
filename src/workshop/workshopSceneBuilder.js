@@ -30,31 +30,15 @@ import {
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
 import { BOARD_LAYOUT, getMainsSupplySpec } from './boardLayout.js';
-
-function addTriplanarUVs(geo) {
-  const posAttr = geo.attributes.position;
-  const normAttr = geo.attributes.normal;
-  if (!posAttr || !normAttr) return;
-  const pos = posAttr.array;
-  const norm = normAttr.array;
-  const uvs = new Float32Array((pos.length / 3) * 2);
-  for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) {
-    const nx = Math.abs(norm[i]);
-    const ny = Math.abs(norm[i + 1]);
-    const nz = Math.abs(norm[i + 2]);
-    if (nx >= ny && nx >= nz) {
-      uvs[j] = pos[i + 2];
-      uvs[j + 1] = pos[i + 1];
-    } else if (ny >= nx && ny >= nz) {
-      uvs[j] = pos[i];
-      uvs[j + 1] = pos[i + 2];
-    } else {
-      uvs[j] = pos[i];
-      uvs[j + 1] = pos[i + 1];
-    }
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-}
+import {
+  addTriplanarUVs,
+  buildChamferedOrthoCurve,
+  createStadiumExtrudeGeo,
+  createStadiumRingGeo
+} from '../scene/prefabs/geometryUtils.js';
+import { buildWorkboardRig } from '../scene/prefabs/workboardFactory.js';
+import { buildJBoxBoxEnclosure, createWago221Visual } from '../scene/prefabs/wagoAndJBoxFactory.js';
+import { buildE27LampRig } from '../scene/prefabs/fieldDevicesFactory.js';
 
 export async function buildWorkshopScene({ parentGroup, matSys }) {
   const isMobile = Boolean(matSys.isMobile);
@@ -86,86 +70,22 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   rigRoot.position.set(...BOARD_LAYOUT.board.rigRootOffset);
   parentGroup.add(rigRoot);
 
-  // 1. Workboard (Platine) + 4 Corner Handles + 2 Side Scroll Sliders (derived from BOARD_LAYOUT)
-  const workboardMeshes = [];
-  const controlHandleHits = [];
-  const bl = BOARD_LAYOUT.board;
-  const hl = BOARD_LAYOUT.handles;
+  // 1. Workboard (Platine) + 4 Corner Handles + 2 Side Scroll Sliders (shared prefab from BOARD_LAYOUT)
   const rl = BOARD_LAYOUT.rails;
-
-  const boardGeo = trackGeo(new THREE.BoxGeometry(bl.thicknessMm, bl.heightMm, bl.widthMm));
-  addTriplanarUVs(boardGeo);
-  const mainBoard = new THREE.Mesh(boardGeo, matSys.platineMat);
-  mainBoard.position.set(bl.backX, bl.centerY, bl.centerZ);
-
-  const trimGeo = trackGeo(new THREE.BoxGeometry(bl.trimThicknessMm, bl.trimHeightMm, bl.trimWidthMm));
-  addTriplanarUVs(trimGeo);
-  const trimFrame = new THREE.Mesh(trimGeo, matSys.platineTrimMat);
-  trimFrame.position.set(bl.trimX, bl.centerY, bl.centerZ);
-  rigRoot.add(trimFrame, mainBoard);
-  workboardMeshes.push(trimFrame, mainBoard);
-
-  const handleBaseMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.72 }));
-  const rotAccentMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.28, metalness: 0.25 }));
-  const scrollAccentMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x059669, emissiveIntensity: 0.45, roughness: 0.28, metalness: 0.25 }));
-
-  const puckGeo = trackGeo(new THREE.CylinderGeometry(10.5, 11.2, 8, 20));
-  puckGeo.rotateZ(Math.PI / 2);
-  const rotRingGeo = trackGeo(new THREE.TorusGeometry(8.2, 1.45, 8, 24));
-  rotRingGeo.rotateY(Math.PI / 2);
-  const dotGeo = trackGeo(new THREE.SphereGeometry(2.3, 10, 8));
-  const cornerHitGeo = trackGeo(new THREE.CylinderGeometry(24, 24, 20, 14));
-  cornerHitGeo.rotateZ(Math.PI / 2);
-
-  hl.corners.forEach(({ id, y, z }) => {
-    const hGrp = new THREE.Group();
-    hGrp.position.set(hl.x, y, z);
-    const puck = new THREE.Mesh(puckGeo, handleBaseMat);
-    const ringF = new THREE.Mesh(rotRingGeo, rotAccentMat);
-    ringF.position.x = 4.2;
-    const ringB = new THREE.Mesh(rotRingGeo, rotAccentMat);
-    ringB.position.x = -4.2;
-    const dotF = new THREE.Mesh(dotGeo, rotAccentMat);
-    dotF.position.x = 4.6;
-    const hitM = new THREE.Mesh(cornerHitGeo, matSys.hitMat);
-    hitM.userData.controlHandle = { kind: 'rotate', id, group: hGrp, accentMat: rotAccentMat };
-    hGrp.add(puck, ringF, ringB, dotF, hitM);
-    rigRoot.add(hGrp);
-    controlHandleHits.push(hitM);
+  const {
+    workboardMeshes,
+    controlHandleHits,
+    rotationGuideCircle
+  } = buildWorkboardRig({
+    parent: rigRoot,
+    matSys,
+    layout: BOARD_LAYOUT,
+    cornerHitRadius: 24,
+    sideHitExtent: [26, 76, 32],
+    curveSteps: 20,
+    trackGeo,
+    trackMat
   });
-
-  const scrollBodyGeo = trackGeo(new THREE.BoxGeometry(10, 56, 14));
-  const scrollBarGeo = trackGeo(new THREE.BoxGeometry(11.2, 30, 5.5));
-  const arrowUpGeo = trackGeo(new THREE.ConeGeometry(4.0, 7.5, 12));
-  const arrowDownGeo = trackGeo(new THREE.ConeGeometry(4.0, 7.5, 12));
-  arrowDownGeo.rotateX(Math.PI);
-  const sideHitGeo = trackGeo(new THREE.BoxGeometry(26, 76, 32));
-
-  hl.scrolls.forEach(({ id, z }) => {
-    const sGrp = new THREE.Group();
-    sGrp.position.set(hl.x, bl.centerY, z);
-    const body = new THREE.Mesh(scrollBodyGeo, handleBaseMat);
-    const bar = new THREE.Mesh(scrollBarGeo, scrollAccentMat);
-    const up = new THREE.Mesh(arrowUpGeo, scrollAccentMat);
-    up.position.y = 20;
-    const dn = new THREE.Mesh(arrowDownGeo, scrollAccentMat);
-    dn.position.y = -20;
-    const hitM = new THREE.Mesh(sideHitGeo, matSys.hitMat);
-    hitM.userData.controlHandle = { kind: 'scroll', id, group: sGrp, accentMat: scrollAccentMat };
-    sGrp.add(body, bar, up, dn, hitM);
-    rigRoot.add(sGrp);
-    controlHandleHits.push(hitM);
-  });
-
-  const guideCircleGeo = trackGeo(new THREE.TorusGeometry(hl.guideRadius, 1.3, 8, 72));
-  guideCircleGeo.rotateY(Math.PI / 2);
-  const rotationGuideCircle = new THREE.Mesh(
-    guideCircleGeo,
-    trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, depthWrite: false }))
-  );
-  rotationGuideCircle.position.set(...hl.guidePos);
-  rotationGuideCircle.visible = false;
-  rigRoot.add(rotationGuideCircle);
 
   // Two perforated mounting battens (field_rail_1 & field_rail_2)
   const boltGeo = trackGeo(new THREE.CylinderGeometry(3.2, 3.2, 2.2, 16));
@@ -451,6 +371,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   );
 
   // Invisible board wiring plane inside rigRoot for exact custom waypoint placement
+  const bl = BOARD_LAYOUT.board;
   const wirePlaneGeo = trackGeo(new THREE.PlaneGeometry(bl.widthMm + 60, bl.heightMm + 60));
   wirePlaneGeo.rotateY(Math.PI / 2);
   const wirePlaneFrontMesh = new THREE.Mesh(wirePlaneGeo, matSys.hitMat);
@@ -736,137 +657,38 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   };
 
   function addWagoUnitToGroup(parent, lx, ly, lz, ports, colorDotHex, rotDeg) {
-    const wg = new THREE.Group();
-    wg.position.set(lx, ly, lz);
-    wg.rotation.z = THREE.MathUtils.degToRad(rotDeg);
-    const slots = ports === 3 ? [-6.0, 0.0, 6.0] : [-3.2, 3.2];
-    const bodyW = ports === 3 ? 19.5 : 13.5;
-    const busbarW = ports === 3 ? 16.5 : 10.5;
-    const capW = ports === 3 ? 18.4 : 12.4;
-    const dotW = ports === 3 ? 17.0 : 11.0;
-
-    const body = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(bodyW, 14, 8.5)), sharedWagoBodyMat);
-    body.renderOrder = 4;
-    const busbar = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(busbarW, 3.6, 2.2)), matSys.wagoCopperMat);
-    busbar.position.set(0, 2.5, 0);
-    const closedBackCap = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(capW, 2.0, 7.6)), sharedWagoBackCapMat);
-    closedBackCap.position.set(0, 5.9, 0);
-    wg.add(body, busbar, closedBackCap);
-
-    slots.forEach((px) => {
-      const springCage = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(3.2, 3.4, 1.4)), matSys.screwMetalMat);
-      springCage.position.set(px, -0.6, 0.5);
-      const lever = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(4.4, 7.5, 2.2)), matSys.wagoLeverMat);
-      lever.position.set(px, 0.8, 4.4);
-      const portRing = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(1.9, 1.9, 1.4, 14)), matSys.wagoSocketMat);
-      portRing.position.set(px, -6.5, 0);
-      wg.add(springCage, lever, portRing);
+    const { group } = createWago221Visual({
+      bodyMat: sharedWagoBodyMat,
+      backCapMat: sharedWagoBackCapMat,
+      wagoCopperMat: matSys.wagoCopperMat,
+      screwMetalMat: matSys.screwMetalMat,
+      wagoLeverMat: matSys.wagoLeverMat,
+      wagoSocketMat: matSys.wagoSocketMat,
+      dotMat: getWagoDotMat(colorDotHex),
+      ports,
+      rotDeg,
+      lx,
+      ly,
+      lz,
+      radialSegments: 14,
+      trackGeo: trackDynGeo
     });
-
-    const dot = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(dotW, 2.2, 0.8)), getWagoDotMat(colorDotHex));
-    dot.position.set(0, 5.6, 4.4);
-    wg.add(dot);
-    parent.add(wg);
-  }
-
-  function createStadiumExtrudeGeo(wideMm, thickMm, lenMm) {
-    const r = Math.max(1.5, thickMm * 0.5);
-    const halfFlat = Math.max(0.4, wideMm * 0.5 - r);
-    const shape = new THREE.Shape();
-    shape.absarc(halfFlat, 0, r, -Math.PI * 0.5, Math.PI * 0.5, false);
-    shape.absarc(-halfFlat, 0, r, Math.PI * 0.5, Math.PI * 1.5, false);
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: lenMm,
-      bevelEnabled: true,
-      bevelThickness: 0.45,
-      bevelSize: 0.35,
-      bevelSegments: 2,
-      curveSegments: 10
-    });
-    geo.translate(0, 0, -lenMm * 0.5);
-    return trackDynGeo(geo);
-  }
-
-  function createStadiumRingGeo(wideMm, thickMm, ringThickness = 1.2) {
-    const rOut = Math.max(2.0, thickMm * 0.5);
-    const halfFlat = Math.max(0.4, wideMm * 0.5 - rOut);
-    const shape = new THREE.Shape();
-    shape.absarc(halfFlat, 0, rOut, -Math.PI * 0.5, Math.PI * 0.5, false);
-    shape.absarc(-halfFlat, 0, rOut, Math.PI * 0.5, Math.PI * 1.5, false);
-    shape.closePath();
-
-    const rIn = Math.max(1.0, rOut - ringThickness);
-    const hole = new THREE.Path();
-    hole.absarc(halfFlat, 0, rIn, -Math.PI * 0.5, Math.PI * 0.5, false);
-    hole.absarc(-halfFlat, 0, rIn, Math.PI * 0.5, Math.PI * 1.5, false);
-    hole.closePath();
-    shape.holes.push(hole);
-
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 1.3, bevelEnabled: false, curveSegments: 10 });
-    geo.translate(0, 0, -0.65);
-    return trackDynGeo(geo);
+    parent.add(group);
   }
 
   function buildLabJunctionBox(comp, w, h, wagos, lidOpen) {
-    const grp = new THREE.Group();
-    grp.rotation.y = Math.PI / 2;
-
-    const mkBox = (bw, bh, bd, mat) => {
-      const g = trackDynGeo(new THREE.BoxGeometry(bw, bh, bd));
-      addTriplanarUVs(g);
-      return new THREE.Mesh(g, mat);
-    };
-    const jbBack = mkBox(w, h, 3, matSys.jBoxBodyMat); jbBack.position.z = -19.5;
-    const jbTop = mkBox(w, 3.5, 42, matSys.jBoxBodyMat); jbTop.position.set(0, h / 2 - 1.75, 0);
-    const jbBot = mkBox(w, 3.5, 42, matSys.jBoxBodyMat); jbBot.position.set(0, -h / 2 + 1.75, 0);
-    const jbLeft = mkBox(3.5, h - 7, 42, matSys.jBoxBodyMat); jbLeft.position.set(-w / 2 + 1.75, 0, 0);
-    const jbRight = mkBox(3.5, h - 7, 42, matSys.jBoxBodyMat); jbRight.position.set(w / 2 - 1.75, 0, 0);
-    const jbFloor = mkBox(w - 7, h - 7, 1, matSys.jBoxInnerMat); jbFloor.position.z = -17.5;
-    grp.add(jbBack, jbTop, jbBot, jbLeft, jbRight, jbFloor);
-
-    // Build wide multi-wire stadium rubber knockouts directly from canonical edge coordinates
     const edgePts = getJBoxEdgePoints(comp);
-    const gromGeoCache = new Map();
-    const getLocalGromGeo = (widthMm, isVert) => {
-      const k = `${widthMm}_${isVert ? 'Y' : 'X'}`;
-      if (!gromGeoCache.has(k)) {
-        const g = createStadiumExtrudeGeo(widthMm, 13.0, 5.4);
-        if (isVert) {
-          g.rotateX(Math.PI / 2);
-        } else {
-          g.rotateZ(Math.PI / 2);
-          g.rotateY(Math.PI / 2);
-        }
-        gromGeoCache.set(k, g);
-      }
-      return gromGeoCache.get(k);
-    };
-    for (const ep of edgePts) {
-      const m = new THREE.Mesh(getLocalGromGeo(ep.widthMm ?? 26, ep.dir[1] !== 0), matSys.jBoxRubberMat);
-      m.position.set(ep.localPos[0], ep.localPos[1], 0);
-      grp.add(m);
-    }
-
-    for (const wa of wagos) addWagoUnitToGroup(grp, wa.lx, wa.ly, wa.lz, wa.ports, wa.colorDotHex, wa.rotDeg);
-
-    const lidGrp = new THREE.Group();
-    lidGrp.position.set(0, h / 2, 21);
-    const lidPlate = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(w - 6, h - 6, 2.4)), matSys.jBoxLidMat);
-    lidPlate.position.set(0, -h / 2, 1.5);
-    lidPlate.renderOrder = 10;
-    const tRim = mkBox(w + 2, 3.5, 3.2, matSys.jBoxBodyMat); tRim.position.set(0, -1.75, 1.5);
-    const bRim = mkBox(w + 2, 3.5, 3.2, matSys.jBoxBodyMat); bRim.position.set(0, -h + 1.75, 1.5);
-    lidGrp.add(lidPlate, tRim, bRim);
-    [[-w / 2 + 6, -6], [w / 2 - 6, -6], [-w / 2 + 6, -h + 6], [w / 2 - 6, -h + 6]].forEach(([sx, sy]) => {
-      const scGeo = trackDynGeo(new THREE.CylinderGeometry(2.0, 2.0, 3.6, 12));
-      scGeo.rotateX(Math.PI / 2);
-      const sc = new THREE.Mesh(scGeo, matSys.screwMetalMat);
-      sc.position.set(sx, sy, 1.8);
-      lidGrp.add(sc);
+    const { grp, lidGrp } = buildJBoxBoxEnclosure({
+      w,
+      h,
+      matSys,
+      edgePts,
+      lidOpen,
+      includeLid: true,
+      lidSideRims: false,
+      trackGeo: trackDynGeo
     });
-    lidGrp.visible = !lidOpen;
-    grp.add(lidGrp);
+    for (const wa of wagos) addWagoUnitToGroup(grp, wa.lx, wa.ly, wa.lz, wa.ports, wa.colorDotHex, wa.rotDeg);
     return { grp, lidGrp };
   }
 
@@ -1261,74 +1083,30 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     }
 
     if (comp.kind === 'lamp_e27') {
-      const lamp = new THREE.Group();
-      lamp.rotation.y = Math.PI / 2;
-      lamp.scale.setScalar(0.64);
-
-      const collarMat = matSys.lampRimMat.clone();
-      collarMat.side = THREE.DoubleSide;
-      trackDynMat(collarMat);
-      const wallCollarGeo = trackDynGeo(new THREE.CylinderGeometry(35, 38, 48, 22, 1, true));
-      wallCollarGeo.rotateX(Math.PI / 2);
-      const wallCollar = new THREE.Mesh(wallCollarGeo, collarMat);
-      wallCollar.position.z = -38.5;
-
-      const baseGeo = trackDynGeo(new THREE.CylinderGeometry(42, 46, 14, 24));
-      baseGeo.rotateX(Math.PI / 2);
-      const baseMesh = new THREE.Mesh(baseGeo, matSys.lampRimMat);
-      baseMesh.position.z = -7;
-
-      const bezel = new THREE.Mesh(trackDynGeo(new THREE.TorusGeometry(40, 4.2, 12, 28)), matSys.lampMetalMat);
-      bezel.position.z = 1.5;
-
-      const reflMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35, metalness: 0.85 }));
-      const reflGeo = trackDynGeo(new THREE.CylinderGeometry(36, 36, 4, 22));
-      reflGeo.rotateX(Math.PI / 2);
-      const reflMesh = new THREE.Mesh(reflGeo, reflMat);
-      reflMesh.position.z = -1;
-
-      const e27Geo = trackDynGeo(new THREE.CylinderGeometry(24, 24, 10, 20, 1, true));
-      e27Geo.rotateX(Math.PI / 2);
-      const e27Mesh = new THREE.Mesh(e27Geo, matSys.lampMetalMat);
-      e27Mesh.position.z = 3;
-
-      const termBox = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(34, 20, 8)), matSys.mechDarkMat);
-      termBox.position.set(0, 0, -15);
+      const {
+        lamp,
+        lampDomeMat,
+        lampCoreMat,
+        lampFilMat,
+        lampReflMat
+      } = buildE27LampRig({
+        matSys,
+        scale: 0.64,
+        lowPoly: true,
+        includeCenterPin: false,
+        trackGeo: trackDynGeo,
+        trackMat: trackDynMat
+      });
       addRearSwitchTerminals(lamp, [
         { x: 8.5, y: 0, z: -19.5, blkMat: matSys.term1Mat, badge: 'L', badgeHex: '#ea580c', badgeDy: 7.5 },
         { x: -8.5, y: 0, z: -19.5, blkMat: matSys.neutralCollarMat, badge: 'N', badgeHex: '#1d4ed8', badgeDy: 7.5 }
       ]);
-
-      const filMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0xffea75, emissiveIntensity: 0.0, roughness: 0.25, metalness: 0.45 }));
-      const stemGeo = trackDynGeo(new THREE.CylinderGeometry(3.0, 3.6, 20, 12));
-      stemGeo.rotateX(Math.PI / 2);
-      const stemMesh = new THREE.Mesh(stemGeo, filMat);
-      stemMesh.position.z = 14;
-      const archCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-7, -7, 10), new THREE.Vector3(-5, 6, 24),
-        new THREE.Vector3(0, 10.5, 30), new THREE.Vector3(5, 6, 24), new THREE.Vector3(7, -7, 10)
-      ]);
-      const filamentMesh = new THREE.Mesh(trackDynGeo(new THREE.TubeGeometry(archCurve, 18, 1.55, 8, false)), filMat);
-
-      const coreMat = trackDynMat(new THREE.MeshBasicMaterial({ color: 0xffde59, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }));
-      const coreMesh = new THREE.Mesh(trackDynGeo(new THREE.SphereGeometry(26.5, 18, 12)), coreMat);
-      coreMesh.position.z = 25;
-      coreMesh.renderOrder = 5;
-
-      const domeGeo = trackDynGeo(new THREE.SphereGeometry(32, 18, 12));
-      domeGeo.scale(1, 1, 1.06);
-      const domeMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0xfff8d6, emissive: 0xffc300, emissiveIntensity: 0.0, roughness: 0.08, metalness: 0.05, transparent: true, opacity: 0.34, depthWrite: false }));
-      const domeMesh = new THREE.Mesh(domeGeo, domeMat);
-      domeMesh.position.z = 26;
-      domeMesh.renderOrder = 6;
-
-      lamp.add(wallCollar, baseMesh, bezel, reflMesh, e27Mesh, termBox, stemMesh, filamentMesh, coreMesh, domeMesh);
       grp.add(lamp);
 
-      ref.lampDomeMat = domeMat;
-      ref.lampCoreMat = coreMat;
-      ref.lampFilMat = filMat;
-      ref.lampReflMat = reflMat;
+      ref.lampDomeMat = lampDomeMat;
+      ref.lampCoreMat = lampCoreMat;
+      ref.lampFilMat = lampFilMat;
+      ref.lampReflMat = lampReflMat;
 
       const hitM = new THREE.Mesh(trackDynGeo(new THREE.SphereGeometry(28, 10, 8)), matSys.hitMat);
       hitM.position.set(16, 0, 0);
@@ -1556,63 +1334,8 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   }
 
   function addChamferedOrthoWire(pts, colorHex, colorKey, radiusMm, wireId, isSelected, useConduit, complianceSeverity = null) {
-    const vectors = [];
-    const arcFlags = [];
-    for (const p of pts) {
-      const v = new THREE.Vector3(p[0], p[1], p[2]);
-      const isArc = p[3] === 'arc';
-      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) continue;
-      if (vectors.length === 0 || vectors[vectors.length - 1].distanceTo(v) > 0.05) {
-        vectors.push(v);
-        arcFlags.push(isArc);
-      }
-    }
-    if (vectors.length < 2) return;
-
-    const curvePath = new THREE.CurvePath();
-    let cursor = vectors[0].clone();
-    const cornerRadius = 3.6;
-    let hopCount = 0;
-
-    for (let i = 1; i < vectors.length - 1; i++) {
-      if (arcFlags[i]) {
-        const arcPts = [vectors[i].clone()];
-        let j = i + 1;
-        while (j < vectors.length && arcFlags[j]) {
-          arcPts.push(vectors[j].clone());
-          j++;
-        }
-        if (cursor.distanceTo(arcPts[0]) > 0.05) {
-          curvePath.add(new THREE.LineCurve3(cursor, arcPts[0]));
-        }
-        if (arcPts.length >= 2) {
-          curvePath.add(new THREE.CatmullRomCurve3(arcPts, false, 'centripetal', 0.5));
-          hopCount++;
-        }
-        cursor = arcPts[arcPts.length - 1].clone();
-        i = j - 1;
-        continue;
-      }
-
-      const corner = vectors[i];
-      const next = vectors[i + 1];
-      const inVec = new THREE.Vector3().subVectors(corner, cursor);
-      const outVec = new THREE.Vector3().subVectors(next, corner);
-      const inLen = inVec.length();
-      const outLen = outVec.length();
-      if (inLen < 0.01 || outLen < 0.01) continue;
-      inVec.normalize();
-      outVec.normalize();
-      const r = Math.min(cornerRadius, inLen * 0.42, outLen * 0.42);
-      const pBefore = corner.clone().addScaledVector(inVec, -r);
-      const pAfter = corner.clone().addScaledVector(outVec, r);
-      if (cursor.distanceTo(pBefore) > 0.05) curvePath.add(new THREE.LineCurve3(cursor, pBefore));
-      curvePath.add(new THREE.QuadraticBezierCurve3(pBefore, corner, pAfter));
-      cursor = pAfter;
-    }
-    const last = vectors[vectors.length - 1];
-    if (cursor.distanceTo(last) > 0.05) curvePath.add(new THREE.LineCurve3(cursor, last));
-    if (curvePath.curves.length === 0) return;
+    const { curvePath, vectors, hopCount } = buildChamferedOrthoCurve(pts, { cornerRadius: 3.6 });
+    if (!curvePath || curvePath.curves.length === 0) return;
 
     const totalLen = Math.max(1, curvePath.getLength());
     const segCount = isMobile
@@ -1643,7 +1366,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
 
     const tipGeo = trackDynGeo(new THREE.SphereGeometry(radiusMm * 0.92, 8, 6));
     const tipA = new THREE.Mesh(tipGeo, matSys.wagoCopperMat); tipA.position.copy(vectors[0]);
-    const tipB = new THREE.Mesh(tipGeo, matSys.wagoCopperMat); tipB.position.copy(last);
+    const tipB = new THREE.Mesh(tipGeo, matSys.wagoCopperMat); tipB.position.copy(vectors[vectors.length - 1]);
     dynamicWiresGroup.add(tipA, tipB);
 
     if (useConduit && curvePath.curves.length >= 3) {

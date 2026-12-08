@@ -8,28 +8,16 @@ import {
   drawLeverFaceCanvas,
   drawBackTermBadge
 } from './materials.js';
+import { BOARD_LAYOUT } from '../workshop/boardLayout.js';
+import { addTriplanarUVs, createStadiumExtrudeGeo } from './prefabs/geometryUtils.js';
+import { buildWorkboardRig } from './prefabs/workboardFactory.js';
+import { buildJBoxBoxEnclosure, createWago221Visual } from './prefabs/wagoAndJBoxFactory.js';
+import { buildE27LampRig } from './prefabs/fieldDevicesFactory.js';
 
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('https://unpkg.com/three@0.170.0/examples/jsm/libs/draco/gltf/');
 const driviaGltfLoader = new GLTFLoader();
 driviaGltfLoader.setDRACOLoader(dracoLoader);
-
-function addTriplanarUVs(geo) {
-  const pos = geo.attributes.position.array;
-  const norm = geo.attributes.normal.array;
-  const uvs = new Float32Array((pos.length / 3) * 2);
-  for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) {
-    const ax = Math.abs(norm[i]), ay = Math.abs(norm[i + 1]), az = Math.abs(norm[i + 2]);
-    if (ax >= ay && ax >= az) {
-      uvs[j] = pos[i + 2]; uvs[j + 1] = pos[i + 1];
-    } else if (ay >= ax && ay >= az) {
-      uvs[j] = pos[i]; uvs[j + 1] = pos[i + 2];
-    } else {
-      uvs[j] = pos[i]; uvs[j + 1] = pos[i + 1];
-    }
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-}
 
 function drawUpperCanvas() {
   const c = document.createElement('canvas');
@@ -324,91 +312,20 @@ export function createScrewSystem({ matSys }) {
 export async function buildWallAndPanel({ scene, sec13CommonGroup, circuit2Group, circuit3Group, matSys }) {
   const { panelMat, dinRailMat, panelDoorMat, platineMat, platineTrimMat, screwMetalMat } = matSys;
 
-  const workboardMeshes = [];
-  const controlHandleHits = [];
-  const boardGeo = new THREE.BoxGeometry(4, 680, 460);
-  addTriplanarUVs(boardGeo);
-  const mainBoard = new THREE.Mesh(boardGeo, platineMat);
-  mainBoard.position.set(-42.5, 42, -10);
-  const trimGeo = new THREE.BoxGeometry(3, 692, 472);
-  addTriplanarUVs(trimGeo);
-  const trimFrame = new THREE.Mesh(trimGeo, platineTrimMat);
-  trimFrame.position.set(-44.5, 42, -10);
-  scene.add(trimFrame, mainBoard);
-  workboardMeshes.push(trimFrame, mainBoard);
-
-  // 6 نقاط تحكم تفاعلية على لوحة العمل: 4 في الزوايا للتدوير حول منتصف اللوحة + 2 على الجانبين للتمرير العمودي
-  const handleBaseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.72 });
-  const rotAccentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.28, metalness: 0.25 });
-  const scrollAccentMat = new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x059669, emissiveIntensity: 0.45, roughness: 0.28, metalness: 0.25 });
-  const puckGeo = new THREE.CylinderGeometry(10.5, 11.2, 8, 24);
-  puckGeo.rotateZ(Math.PI / 2);
-  const rotRingGeo = new THREE.TorusGeometry(8.2, 1.45, 10, 28);
-  rotRingGeo.rotateY(Math.PI / 2);
-  const dotGeo = new THREE.SphereGeometry(2.3, 12, 10);
-  const cornerHitGeo = new THREE.CylinderGeometry(20, 20, 18, 16);
-  cornerHitGeo.rotateZ(Math.PI / 2);
-
-  // الزوايا الأربع تقع على دائرة واحدة مركزها منتصف اللوحة (0, 42, -10): Y = 42 ± 322, Z = -10 ± 214
-  [
-    { id: 'rot_tl', y: 364, z: 204 },
-    { id: 'rot_tr', y: 364, z: -224 },
-    { id: 'rot_bl', y: -280, z: 204 },
-    { id: 'rot_br', y: -280, z: -224 }
-  ].forEach(({ id, y, z }) => {
-    const hGrp = new THREE.Group();
-    hGrp.position.set(-42.5, y, z);
-    const puck = new THREE.Mesh(puckGeo, handleBaseMat);
-    const ringF = new THREE.Mesh(rotRingGeo, rotAccentMat);
-    ringF.position.x = 4.2;
-    const ringB = new THREE.Mesh(rotRingGeo, rotAccentMat);
-    ringB.position.x = -4.2;
-    const dotF = new THREE.Mesh(dotGeo, rotAccentMat);
-    dotF.position.x = 4.6;
-    const hitM = new THREE.Mesh(cornerHitGeo, matSys.hitMat);
-    hitM.userData.controlHandle = { kind: 'rotate', id, group: hGrp, accentMat: rotAccentMat };
-    hGrp.add(puck, ringF, ringB, dotF, hitM);
-    scene.add(hGrp);
-    controlHandleHits.push(hitM);
+  const {
+    mainBoard,
+    trimFrame,
+    workboardMeshes,
+    controlHandleHits,
+    rotationGuideCircle
+  } = buildWorkboardRig({
+    parent: scene,
+    matSys,
+    layout: BOARD_LAYOUT,
+    cornerHitRadius: 20,
+    sideHitExtent: [24, 72, 28],
+    curveSteps: 24
   });
-
-  // نقطتا الجانبين (يسار ويمين اللوحة عند المنتصف Y=42) للتمرير العمودي مثل السكرولينغ
-  const scrollBodyGeo = new THREE.BoxGeometry(10, 56, 14);
-  const scrollBarGeo = new THREE.BoxGeometry(11.2, 30, 5.5);
-  const arrowUpGeo = new THREE.ConeGeometry(4.0, 7.5, 14);
-  const arrowDownGeo = new THREE.ConeGeometry(4.0, 7.5, 14);
-  arrowDownGeo.rotateX(Math.PI);
-  const sideHitGeo = new THREE.BoxGeometry(24, 72, 28);
-
-  [
-    { id: 'scroll_left', z: 229 },
-    { id: 'scroll_right', z: -249 }
-  ].forEach(({ id, z }) => {
-    const sGrp = new THREE.Group();
-    sGrp.position.set(-42.5, 42, z);
-    const body = new THREE.Mesh(scrollBodyGeo, handleBaseMat);
-    const bar = new THREE.Mesh(scrollBarGeo, scrollAccentMat);
-    const up = new THREE.Mesh(arrowUpGeo, scrollAccentMat);
-    up.position.y = 20;
-    const dn = new THREE.Mesh(arrowDownGeo, scrollAccentMat);
-    dn.position.y = -20;
-    const hitM = new THREE.Mesh(sideHitGeo, matSys.hitMat);
-    hitM.userData.controlHandle = { kind: 'scroll', id, group: sGrp, accentMat: scrollAccentMat };
-    sGrp.add(body, bar, up, dn, hitM);
-    scene.add(sGrp);
-    controlHandleHits.push(hitM);
-  });
-
-  // دائرة دليل بصرية خفيفة تظهر أثناء تدوير اللوحة حول مركزها (42, -10)
-  const guideCircleGeo = new THREE.TorusGeometry(Math.hypot(322, 214), 1.3, 8, 96);
-  guideCircleGeo.rotateY(Math.PI / 2);
-  const rotationGuideCircle = new THREE.Mesh(
-    guideCircleGeo,
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, depthWrite: false })
-  );
-  rotationGuideCircle.position.set(-37.5, 42, -10);
-  rotationGuideCircle.visible = false;
-  scene.add(rotationGuideCircle);
 
   const boltGeo = new THREE.CylinderGeometry(3.2, 3.2, 2.2, 18);
   boltGeo.rotateZ(Math.PI / 2);
@@ -1105,80 +1022,30 @@ export function buildSwitches({ circuit1Group, circuit2Group, circuit3Group, mat
  */
 export function buildJunctionBox({ scene, coordRoot = scene, matSys }) {
   const {
-    jBoxBodyMat, jBoxInnerMat, jBoxRubberMat, jBoxLidMat,
+    jBoxBodyMat, jBoxInnerMat, jBoxLidMat,
     screwMetalMat, hitMat, wagoCopperMat, wagoLeverMat, wagoSocketMat
   } = matSys;
 
-  const junctionBoxGroup = new THREE.Group();
+  const { grp: junctionBoxGroup, lidGrp: jBoxLidGroup } = buildJBoxBoxEnclosure({
+    w: 80,
+    h: 80,
+    matSys,
+    edgePts: [
+      { localPos: [24, 40.2, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [0, -40.2, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [-40.2, 0, 0], widthMm: 24, lenMm: 5.8, isVert: false }
+    ],
+    lidOpen: false,
+    includeLid: true,
+    lidSideRims: true
+  });
   junctionBoxGroup.position.set(-4, 55, 0);
-  junctionBoxGroup.rotation.y = Math.PI / 2;
-
-  const mkJbBox = (w, h, d, mat) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    addTriplanarUVs(g);
-    return new THREE.Mesh(g, mat);
-  };
-  const jbBack = mkJbBox(80, 80, 3, jBoxBodyMat);
-  jbBack.position.z = -19.5;
-  const jbTop = mkJbBox(80, 3.5, 42, jBoxBodyMat);
-  jbTop.position.set(0, 38.25, 0);
-  const jbBot = mkJbBox(80, 3.5, 42, jBoxBodyMat);
-  jbBot.position.set(0, -38.25, 0);
-  const jbLeft = mkJbBox(3.5, 73, 42, jBoxBodyMat);
-  jbLeft.position.set(-38.25, 0, 0);
-  const jbRight = mkJbBox(3.5, 73, 42, jBoxBodyMat);
-  jbRight.position.set(38.25, 0, 0);
-  const jbFloor = mkJbBox(73, 73, 1, jBoxInnerMat);
-  jbFloor.position.z = -17.5;
-  junctionBoxGroup.add(jbBack, jbTop, jbBot, jbLeft, jbRight, jbFloor);
-
-  function makeLabStadiumGrommetGeo(wideMm, thickMm = 13.0, lenMm = 5.8, isVert = true) {
-    const r = Math.max(1.8, thickMm * 0.5);
-    const halfFlat = Math.max(0.4, wideMm * 0.5 - r);
-    const shape = new THREE.Shape();
-    shape.absarc(halfFlat, 0, r, -Math.PI * 0.5, Math.PI * 0.5, false);
-    shape.absarc(-halfFlat, 0, r, Math.PI * 0.5, Math.PI * 1.5, false);
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: lenMm,
-      bevelEnabled: true,
-      bevelThickness: 0.45,
-      bevelSize: 0.35,
-      bevelSegments: 2,
-      curveSegments: 12
-    });
-    geo.translate(0, 0, -lenMm * 0.5);
-    if (isVert) {
-      geo.rotateX(Math.PI / 2);
-    } else {
-      geo.rotateZ(Math.PI / 2);
-      geo.rotateY(Math.PI / 2);
-    }
-    return geo;
-  }
-
-  const gromTop = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  gromTop.position.set(24, 40.2, 0);
-  const gromBot = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  gromBot.position.set(0, -40.2, 0);
-  const gromLeft = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, false), jBoxRubberMat);
-  gromLeft.position.set(-40.2, 0, 0);
-  junctionBoxGroup.add(gromTop, gromBot, gromLeft);
 
   const wagoInstances = [];
   const wagoHitTargets = [];
+  const sharedBackCapMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.12 });
 
   function createWago221({ id, secGroup = 0, label, lx, ly, lz = 0, ports = 2, colorDotHex, rotDeg = 0, parentGroup = junctionBoxGroup }) {
-    const wg = new THREE.Group();
-    wg.position.set(lx, ly, lz);
-    wg.rotation.z = THREE.MathUtils.degToRad(rotDeg);
-
-    const slots = ports === 3 ? [-6.0, 0.0, 6.0] : [-3.2, 3.2];
-    const bodyW = ports === 3 ? 19.5 : 13.5;
-    const busbarW = ports === 3 ? 16.5 : 10.5;
-    const capW = ports === 3 ? 18.4 : 12.4;
-    const dotW = ports === 3 ? 17.0 : 11.0;
-
     const bodyMat = matSys.isMobile
       ? new THREE.MeshStandardMaterial({
         color: 0xdbe7f3, roughness: 0.10, metalness: 0.0,
@@ -1188,30 +1055,23 @@ export function buildJunctionBox({ scene, coordRoot = scene, matSys }) {
         color: 0xdbe7f3, roughness: 0.08, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.06,
         ior: 1.49, reflectivity: 0.92, envMapIntensity: 1.4, transparent: true, opacity: 0.26, depthWrite: false
       });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(bodyW, 14, 8.5), bodyMat);
-    body.renderOrder = 4;
-    const busbar = new THREE.Mesh(new THREE.BoxGeometry(busbarW, 3.6, 2.2), wagoCopperMat);
-    busbar.position.set(0, 2.5, 0);
-    const closedBackCap = new THREE.Mesh(
-      new THREE.BoxGeometry(capW, 2.0, 7.6),
-      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.12 })
-    );
-    closedBackCap.position.set(0, 5.9, 0);
-    wg.add(body, busbar, closedBackCap);
-
-    slots.forEach((px) => {
-      const springCage = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.4, 1.4), matSys.screwMetalMat);
-      springCage.position.set(px, -0.6, 0.5);
-      const lever = new THREE.Mesh(new THREE.BoxGeometry(4.4, 7.5, 2.2), wagoLeverMat);
-      lever.position.set(px, 0.8, 4.4);
-      const portRing = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 1.4, 16), wagoSocketMat);
-      portRing.position.set(px, -6.5, 0);
-      wg.add(springCage, lever, portRing);
+    const dotMat = new THREE.MeshStandardMaterial({ color: colorDotHex, roughness: 0.35, metalness: 0.04 });
+    const { group: wg, slots } = createWago221Visual({
+      bodyMat,
+      backCapMat: sharedBackCapMat,
+      wagoCopperMat,
+      screwMetalMat: matSys.screwMetalMat,
+      wagoLeverMat,
+      wagoSocketMat,
+      dotMat,
+      ports,
+      rotDeg,
+      lx,
+      ly,
+      lz,
+      radialSegments: 16
     });
-
-    const dot = new THREE.Mesh(new THREE.BoxGeometry(dotW, 2.2, 0.8), new THREE.MeshStandardMaterial({ color: colorDotHex, roughness: 0.35, metalness: 0.04 }));
-    dot.position.set(0, 5.6, 4.4);
-    wg.add(dot);
+    const bodyW = ports === 3 ? 19.5 : 13.5;
 
     const mount = new THREE.Mesh(new THREE.BoxGeometry(ports === 3 ? 14 : 9, 10, Math.max(1, (17.5 + lz) - 4.25)), jBoxInnerMat);
     mount.position.set(0, 0, -((17.5 + lz) / 2 + 2.1));
@@ -1260,88 +1120,28 @@ export function buildJunctionBox({ scene, coordRoot = scene, matSys }) {
   const wagoR_s1 = createWago221({ id: 'wagoR', secGroup: 1, label: 'R الراجع', lx: -22, ly: 9, colorDotHex: 0xf97316, rotDeg: 0, parentGroup: jbSec1Group });
   junctionBoxGroup.add(jbSec1Group);
 
-  function buildBoxLidGroup(w, h) {
-    const grp = new THREE.Group();
-    grp.position.set(0, h / 2, 21);
-    const lPlate = new THREE.Mesh(new THREE.BoxGeometry(w - 6, h - 6, 2.4), jBoxLidMat);
-    lPlate.position.set(0, -h / 2, 1.5);
-    lPlate.renderOrder = 10;
-    const tRim = new THREE.Mesh(new THREE.BoxGeometry(w + 2, 3.5, 3.2), jBoxBodyMat);
-    tRim.position.set(0, -1.75, 1.5);
-    const bRim = new THREE.Mesh(new THREE.BoxGeometry(w + 2, 3.5, 3.2), jBoxBodyMat);
-    bRim.position.set(0, -h + 1.75, 1.5);
-    const lRim = new THREE.Mesh(new THREE.BoxGeometry(3.5, h - 7, 3.2), jBoxBodyMat);
-    lRim.position.set(-w / 2 + 0.75, -h / 2, 1.5);
-    const rRim = new THREE.Mesh(new THREE.BoxGeometry(3.5, h - 7, 3.2), jBoxBodyMat);
-    rRim.position.set(w / 2 - 0.75, -h / 2, 1.5);
-    grp.add(lPlate, tRim, bRim, lRim, rRim);
-    [[-w / 2 + 6, -6], [w / 2 - 6, -6], [-w / 2 + 6, -h + 6], [w / 2 - 6, -h + 6]].forEach(([sx, sy]) => {
-      const scGeo = new THREE.CylinderGeometry(2.0, 2.0, 3.6, 16);
-      scGeo.rotateX(Math.PI / 2);
-      const sc = new THREE.Mesh(scGeo, screwMetalMat);
-      sc.position.set(sx, sy, 1.8);
-      grp.add(sc);
-    });
-    return grp;
-  }
-
-  const jBoxLidGroup = new THREE.Group();
-  jBoxLidGroup.position.set(0, 40, 21);
-  const lidPlate = new THREE.Mesh(new THREE.BoxGeometry(76, 76, 2.4), jBoxLidMat);
-  lidPlate.position.set(0, -40, 1.5);
-  lidPlate.renderOrder = 10;
-  const lidTopRim = new THREE.Mesh(new THREE.BoxGeometry(82, 3.5, 3.2), jBoxBodyMat);
-  lidTopRim.position.set(0, -1.75, 1.5);
-  const lidBotRim = new THREE.Mesh(new THREE.BoxGeometry(82, 3.5, 3.2), jBoxBodyMat);
-  lidBotRim.position.set(0, -78.25, 1.5);
-  const lidLeftRim = new THREE.Mesh(new THREE.BoxGeometry(3.5, 73, 3.2), jBoxBodyMat);
-  lidLeftRim.position.set(-39.25, -40, 1.5);
-  const lidRightRim = new THREE.Mesh(new THREE.BoxGeometry(3.5, 73, 3.2), jBoxBodyMat);
-  lidRightRim.position.set(39.25, -40, 1.5);
-  jBoxLidGroup.add(lidPlate, lidTopRim, lidBotRim, lidLeftRim, lidRightRim);
-  [[-34, -6], [34, -6], [-34, -74], [34, -74]].forEach(([sx, sy]) => {
-    const scGeo = new THREE.CylinderGeometry(2.0, 2.0, 3.6, 16);
-    scGeo.rotateX(Math.PI / 2);
-    const sc = new THREE.Mesh(scGeo, screwMetalMat);
-    sc.position.set(sx, sy, 1.8);
-    jBoxLidGroup.add(sc);
-  });
-  junctionBoxGroup.add(jBoxLidGroup);
-
   const jbHitMesh = new THREE.Mesh(new THREE.BoxGeometry(82, 82, 46), hitMat);
   junctionBoxGroup.add(jbHitMesh);
   scene.add(junctionBoxGroup);
 
   // علبة التفرع الكبيرة (عرض وارتفاع أكبر) الخاصة بدارة الإنارة المزدوجة (القسم 2)
-  const junctionBoxSec2Group = new THREE.Group();
-  junctionBoxSec2Group.position.set(-4, 0, 118);
-  junctionBoxSec2Group.rotation.y = Math.PI / 2;
-  junctionBoxSec2Group.visible = false;
-
   const jb2W = 156, jb2H = 112;
-  const jb2Back = mkJbBox(jb2W, jb2H, 3, jBoxBodyMat);
-  jb2Back.position.z = -19.5;
-  const jb2Top = mkJbBox(jb2W, 3.5, 42, jBoxBodyMat);
-  jb2Top.position.set(0, jb2H / 2 - 1.75, 0);
-  const jb2Bot = mkJbBox(jb2W, 3.5, 42, jBoxBodyMat);
-  jb2Bot.position.set(0, -jb2H / 2 + 1.75, 0);
-  const jb2Left = mkJbBox(3.5, jb2H - 7, 42, jBoxBodyMat);
-  jb2Left.position.set(-jb2W / 2 + 1.75, 0, 0);
-  const jb2Right = mkJbBox(3.5, jb2H - 7, 42, jBoxBodyMat);
-  jb2Right.position.set(jb2W / 2 - 1.75, 0, 0);
-  const jb2Floor = mkJbBox(jb2W - 7, jb2H - 7, 1, jBoxInnerMat);
-  jb2Floor.position.z = -17.5;
-  junctionBoxSec2Group.add(jb2Back, jb2Top, jb2Bot, jb2Left, jb2Right, jb2Floor);
-
-  const grom2Top = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  grom2Top.position.set(38, jb2H / 2 + 0.4, 0);
-  const grom2Bot1 = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  grom2Bot1.position.set(-10, -jb2H / 2 - 0.4, 0);
-  const grom2Bot2 = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  grom2Bot2.position.set(56, -jb2H / 2 - 0.4, 0);
-  const grom2Right = new THREE.Mesh(makeLabStadiumGrommetGeo(34, 13.5, 6.2, false), jBoxRubberMat);
-  grom2Right.position.set(jb2W / 2 + 0.4, 0, 0);
-  junctionBoxSec2Group.add(grom2Top, grom2Bot1, grom2Bot2, grom2Right);
+  const { grp: junctionBoxSec2Group, lidGrp: jBoxLid2Group } = buildJBoxBoxEnclosure({
+    w: jb2W,
+    h: jb2H,
+    matSys,
+    edgePts: [
+      { localPos: [38, jb2H / 2 + 0.4, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [-10, -jb2H / 2 - 0.4, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [56, -jb2H / 2 - 0.4, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [jb2W / 2 + 0.4, 0, 0], widthMm: 34, lenMm: 6.2, isVert: false }
+    ],
+    lidOpen: false,
+    includeLid: true,
+    lidSideRims: true
+  });
+  junctionBoxSec2Group.position.set(-4, 0, 118);
+  junctionBoxSec2Group.visible = false;
 
   // تنظيم قطع WAGO 221 مع واغو الحار مزاح ناحية العلبة (port 1 مصدر يسار، port 0 قاطعة يمين)
   const wagoN_s2 = createWago221({ id: 'wagoN_s2', secGroup: 2, label: 'N المحايد (3 مداخل)', lx: -46, ly: 16, ports: 3, colorDotHex: 0x2563eb, rotDeg: 0, parentGroup: junctionBoxSec2Group });
@@ -1349,43 +1149,28 @@ export function buildJunctionBox({ scene, coordRoot = scene, matSys }) {
   const wagoR2_s2 = createWago221({ id: 'wagoR2', secGroup: 2, label: 'R2 بنفسجي', lx: 16, ly: 16, lz: 6.5, colorDotHex: 0x9333ea, rotDeg: 0, parentGroup: junctionBoxSec2Group });
   const wagoL_s2 = createWago221({ id: 'wagoL_s2', secGroup: 2, label: 'L الطور', lx: 44, ly: 16, colorDotHex: 0xdc2626, rotDeg: 180, parentGroup: junctionBoxSec2Group });
 
-  const jBoxLid2Group = buildBoxLidGroup(jb2W, jb2H);
-  junctionBoxSec2Group.add(jBoxLid2Group);
-
   const jb2HitMesh = new THREE.Mesh(new THREE.BoxGeometry(jb2W + 4, jb2H + 4, 46), hitMat);
   junctionBoxSec2Group.add(jb2HitMesh);
   scene.add(junctionBoxSec2Group);
 
   // علبة التفرع المنظمة الخاصة بدارة ذهاب وإياب (القسم 3 — 5 قطع Wago وتوزيع متوازن عمودياً)
-  const junctionBoxSec3Group = new THREE.Group();
-  junctionBoxSec3Group.position.set(-4, -4, -10);
-  junctionBoxSec3Group.rotation.y = Math.PI / 2;
-  junctionBoxSec3Group.visible = false;
-
   const jb3W = 160, jb3H = 96;
-  const jb3Back = mkJbBox(jb3W, jb3H, 3, jBoxBodyMat);
-  jb3Back.position.z = -19.5;
-  const jb3Top = mkJbBox(jb3W, 3.5, 42, jBoxBodyMat);
-  jb3Top.position.set(0, jb3H / 2 - 1.75, 0);
-  const jb3Bot = mkJbBox(jb3W, 3.5, 42, jBoxBodyMat);
-  jb3Bot.position.set(0, -jb3H / 2 + 1.75, 0);
-  const jb3Left = mkJbBox(3.5, jb3H - 7, 42, jBoxBodyMat);
-  jb3Left.position.set(-jb3W / 2 + 1.75, 0, 0);
-  const jb3Right = mkJbBox(3.5, jb3H - 7, 42, jBoxBodyMat);
-  jb3Right.position.set(jb3W / 2 - 1.75, 0, 0);
-  const jb3Floor = mkJbBox(jb3W - 7, jb3H - 7, 1, jBoxInnerMat);
-  jb3Floor.position.z = -17.5;
-  junctionBoxSec3Group.add(jb3Back, jb3Top, jb3Bot, jb3Left, jb3Right, jb3Floor);
-
-  const grom3Top = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  grom3Top.position.set(14, jb3H / 2 + 0.4, 0);
-  const grom3BotLeft = new THREE.Mesh(makeLabStadiumGrommetGeo(32, 13.5, 6.2, true), jBoxRubberMat);
-  grom3BotLeft.position.set(-52, -jb3H / 2 - 0.4, 0);
-  const grom3BotMid = new THREE.Mesh(makeLabStadiumGrommetGeo(24, 13.0, 5.8, true), jBoxRubberMat);
-  grom3BotMid.position.set(0, -jb3H / 2 - 0.4, 0);
-  const grom3BotRight = new THREE.Mesh(makeLabStadiumGrommetGeo(32, 13.5, 6.2, true), jBoxRubberMat);
-  grom3BotRight.position.set(52, -jb3H / 2 - 0.4, 0);
-  junctionBoxSec3Group.add(grom3Top, grom3BotLeft, grom3BotMid, grom3BotRight);
+  const { grp: junctionBoxSec3Group, lidGrp: jBoxLid3Group } = buildJBoxBoxEnclosure({
+    w: jb3W,
+    h: jb3H,
+    matSys,
+    edgePts: [
+      { localPos: [14, jb3H / 2 + 0.4, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [-52, -jb3H / 2 - 0.4, 0], widthMm: 32, lenMm: 6.2, isVert: true },
+      { localPos: [0, -jb3H / 2 - 0.4, 0], widthMm: 24, lenMm: 5.8, isVert: true },
+      { localPos: [52, -jb3H / 2 - 0.4, 0], widthMm: 32, lenMm: 6.2, isVert: true }
+    ],
+    lidOpen: false,
+    includeLid: true,
+    lidSideRims: true
+  });
+  junctionBoxSec3Group.position.set(-4, -4, -10);
+  junctionBoxSec3Group.visible = false;
 
   const wagoL_s3 = createWago221({ id: 'wagoL_s3', secGroup: 3, label: 'L الطور → ق1', lx: -56, ly: 14, colorDotHex: 0xdc2626, rotDeg: 180, parentGroup: junctionBoxSec3Group });
   const wagoNav2_s3 = createWago221({ id: 'wagoNav2_s3', secGroup: 3, label: 'Navette 2 (ق1 ↔ ق2)', lx: -28, ly: 20, lz: 3, colorDotHex: 0xc084fc, rotDeg: 0, parentGroup: junctionBoxSec3Group });
@@ -1393,8 +1178,6 @@ export function buildJunctionBox({ scene, coordRoot = scene, matSys }) {
   const wagoNav1_s3 = createWago221({ id: 'wagoNav1_s3', secGroup: 3, label: 'Navette 1 (ق1 ↔ ق2)', lx: 28, ly: 8, lz: 5, colorDotHex: 0x9333ea, rotDeg: 0, parentGroup: junctionBoxSec3Group });
   const wagoRet_s3 = createWago221({ id: 'wagoRet_s3', secGroup: 3, label: 'R راجع ق2 → المصباح', lx: 56, ly: 14, colorDotHex: 0xf97316, rotDeg: 0, parentGroup: junctionBoxSec3Group });
 
-  const jBoxLid3Group = buildBoxLidGroup(jb3W, jb3H);
-  junctionBoxSec3Group.add(jBoxLid3Group);
   const jb3HitMesh = new THREE.Mesh(new THREE.BoxGeometry(jb3W + 4, jb3H + 4, 46), hitMat);
   junctionBoxSec3Group.add(jb3HitMesh);
   scene.add(junctionBoxSec3Group);
@@ -1412,64 +1195,21 @@ export function buildJunctionBox({ scene, coordRoot = scene, matSys }) {
  * يبني مصابيح A60 بفتيل داخلي وقبة زجاجية معزولة الإضاءة للأقسام 1 و 2 و 3.
  */
 export function buildLamps({ circuit1Group, circuit2Group, circuit3Group, matSys, addTerminalScrew }) {
-  const { lampRimMat, lampMetalMat, mechDarkMat } = matSys;
-  const lampCollarMat = lampRimMat.clone();
-  lampCollarMat.side = THREE.DoubleSide;
-
-  const wallCollarGeo = new THREE.CylinderGeometry(35, 38, 48, 36, 1, true);
-  wallCollarGeo.rotateX(Math.PI / 2);
-  const lampBaseGeo = new THREE.CylinderGeometry(42, 46, 14, 48);
-  lampBaseGeo.rotateX(Math.PI / 2);
-  const lampBezelGeo = new THREE.TorusGeometry(40, 4.2, 20, 48);
-  const reflectorGeo = new THREE.CylinderGeometry(36, 36, 4, 36);
-  reflectorGeo.rotateX(Math.PI / 2);
-  const centerPinGeo = new THREE.CylinderGeometry(6.5, 6.5, 3, 20);
-  centerPinGeo.rotateX(Math.PI / 2);
-
-  const domeGeo = new THREE.SphereGeometry(32, 40, 28);
-  domeGeo.scale(1, 1, 1.06);
-  const stemGeo = new THREE.CylinderGeometry(3.0, 3.6, 20, 16);
-  stemGeo.rotateX(Math.PI / 2);
-  const archCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-7, -7, 10),
-    new THREE.Vector3(-5, 6, 24),
-    new THREE.Vector3(0, 10.5, 30),
-    new THREE.Vector3(5, 6, 24),
-    new THREE.Vector3(7, -7, 10)
-  ]);
-  const filamentGeo = new THREE.TubeGeometry(archCurve, 28, 1.55, 12, false);
-
   function createLampAssembly({ pos, scale, parentGroup, sideTerminals = false, circuitGroup = 1, idPrefix = 'lamp', labelPrefix = 'حامل المصباح' }) {
-    const grp = new THREE.Group();
-    grp.position.set(...pos);
-    grp.rotation.y = Math.PI / 2;
-    grp.rotation.x = 0;
-    grp.scale.setScalar(scale);
-
-    // 1. Socket base with open rear recess for rear terminal screw access
-    const wallCollarMesh = new THREE.Mesh(wallCollarGeo, lampCollarMat);
-    wallCollarMesh.position.z = -38.5;
-    const baseMesh = new THREE.Mesh(lampBaseGeo, lampRimMat);
-    baseMesh.position.z = -7;
-    const bezelMesh = new THREE.Mesh(lampBezelGeo, lampMetalMat);
-    bezelMesh.position.z = 1.5;
-    const reflectorMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-      roughness: 0.35,
-      metalness: 0.85
+    const {
+      lamp: grp,
+      lampDomeMat: domeMat,
+      lampCoreMat: innerCoreMat,
+      lampFilMat: filMat,
+      lampReflMat: reflectorMat
+    } = buildE27LampRig({
+      matSys,
+      scale,
+      lowPoly: Boolean(matSys.isMobile),
+      includeCenterPin: true
     });
-    const reflectorMesh = new THREE.Mesh(reflectorGeo, reflectorMat);
-    reflectorMesh.position.z = -1;
-    const e27CollarGeo = new THREE.CylinderGeometry(24, 24, 10, 32, 1, true);
-    e27CollarGeo.rotateX(Math.PI / 2);
-    const e27CollarMesh = new THREE.Mesh(e27CollarGeo, lampMetalMat);
-    e27CollarMesh.position.z = 3;
-    const centerPinMesh = new THREE.Mesh(centerPinGeo, mechDarkMat);
-    centerPinMesh.position.z = 1.8;
-    const termBox = new THREE.Mesh(new THREE.BoxGeometry(34, 20, 8), mechDarkMat);
-    termBox.position.set(0, 0, -15);
+    grp.position.set(...pos);
+    grp.rotation.x = 0;
 
     if (addTerminalScrew) {
       const posL = sideTerminals ? [10, 4, -19.5] : [-6, 5, -19.5];
@@ -1491,78 +1231,11 @@ export function buildLamps({ circuit1Group, circuit2Group, circuit3Group, matSys
       grp.add(bL, bN);
     }
 
-    // 2. Internal tungsten filament stem + arch (no external PointLight / Sprite bleed)
-    const filMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xffea75,
-      emissiveIntensity: 3.4,
-      roughness: 0.25,
-      metalness: 0.45,
-      toneMapped: false
+    grp.traverse((child) => {
+      if (child.isMesh && (child.material === filMat || child.material === innerCoreMat || child.material === domeMat || child.material === reflectorMat)) {
+        child.userData.noBatch = true;
+      }
     });
-    const stemMesh = new THREE.Mesh(stemGeo, filMat);
-    stemMesh.position.z = 14;
-    const filamentMesh = new THREE.Mesh(filamentGeo, filMat);
-
-    // نواة وهج متوهجة داخلية محصورة كلياً داخل القبة الزجاجية (AdditiveBlending داخل حدود الزجاج فقط)
-    const innerCoreMat = new THREE.MeshBasicMaterial({
-      color: 0xffde59,
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false
-    });
-    const innerCoreMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(26.5, matSys.isMobile ? 18 : 32, matSys.isMobile ? 12 : 22),
-      innerCoreMat
-    );
-    innerCoreMesh.position.z = 25;
-    innerCoreMesh.renderOrder = 5;
-
-    // 3. Sealed optical A60 glass dome enclosing all glow strictly within bulb geometry
-    const domeMat = matSys.isMobile
-      ? new THREE.MeshStandardMaterial({
-        color: 0xfff8d6,
-        emissive: 0xffc300,
-        emissiveIntensity: 1.05,
-        roughness: 0.08,
-        metalness: 0.0,
-        envMapIntensity: 1.6,
-        transparent: true,
-        opacity: 0.44,
-        depthWrite: false,
-        toneMapped: false
-      })
-      : new THREE.MeshPhysicalMaterial({
-        color: 0xfff8d6,
-        emissive: 0xffc300,
-        emissiveIntensity: 1.05,
-        roughness: 0.05,
-        metalness: 0.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        ior: 1.5,
-        reflectivity: 0.98,
-        envMapIntensity: 1.6,
-        transparent: true,
-        opacity: 0.44,
-        depthWrite: false,
-        toneMapped: false
-      });
-    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
-    domeMesh.position.z = 26;
-    domeMesh.renderOrder = 6;
-    reflectorMesh.userData.noBatch = true;
-    stemMesh.userData.noBatch = true;
-    filamentMesh.userData.noBatch = true;
-    innerCoreMesh.userData.noBatch = true;
-    domeMesh.userData.noBatch = true;
-
-    grp.add(
-      wallCollarMesh, baseMesh, bezelMesh, reflectorMesh, e27CollarMesh, centerPinMesh, termBox,
-      stemMesh, filamentMesh, innerCoreMesh, domeMesh
-    );
     parentGroup.add(grp);
     grp.updateMatrixWorld(true);
 
@@ -1579,7 +1252,6 @@ export function buildLamps({ circuit1Group, circuit2Group, circuit3Group, matSys
           filMat.color.setHex(0xffffff);
           filMat.emissive.setHex(0xffe873);
           filMat.emissiveIntensity = 3.2 * k;
-          innerCoreMesh.visible = true;
           innerCoreMat.opacity = Math.min(0.86, 0.16 + 0.38 * k);
           domeMat.color.setHex(0xfff7cc);
           domeMat.emissive.setHex(0xffc300);
@@ -1592,7 +1264,6 @@ export function buildLamps({ circuit1Group, circuit2Group, circuit3Group, matSys
           filMat.color.setHex(0x3b2f26);
           filMat.emissive.setHex(0x000000);
           filMat.emissiveIntensity = 0;
-          innerCoreMesh.visible = false;
           innerCoreMat.opacity = 0;
           domeMat.color.setHex(0xd8e2ec);
           domeMat.emissive.setHex(0x000000);

@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ElectricalSimulationEngine } from '../core-js/engine/simulationEngine.js';
-import { createSimpleLightingCircuit } from '../core-js/circuits/simpleLightingCircuit.js';
-import { createDoubleLightingCircuit } from '../core-js/circuits/doubleLightingCircuit.js';
-import { createVaEtVientCircuit } from '../core-js/circuits/vaEtVientCircuit.js';
+import { BOARD_LAYOUT } from '../workshop/boardLayout.js';
+import {
+  LAB_CIRCUIT_REGISTRY,
+  LAB_COMMON_PROBES,
+  getLabCircuitConfig
+} from '../scene/labCircuitRegistry.js';
 import { FINISH_PRESETS, BOARD_FINISH_PRESETS, createMaterialSystem } from '../scene/materials.js';
 import {
   createScrewSystem,
@@ -117,12 +120,12 @@ export async function startApp() {
     const screwSys = createScrewSystem({ matSys });
     const { screws, screwHitTargets, addTerminalScrew, updateScrewTransform } = screwSys;
 
-    // مجموعة المحور واللوحة لتدوير اللوحة حول منتصفها (0, 42, -10) وتمريرها عمودياً ككتلة واحدة
+    // مجموعة المحور واللوحة لتدوير اللوحة حول منتصفها (BOARD_LAYOUT.board.rigCenter) وتمريرها عمودياً ككتلة واحدة
     const rigPivot = new THREE.Group();
-    rigPivot.position.set(0, 42, -10);
+    rigPivot.position.set(...BOARD_LAYOUT.board.rigCenter);
     rigPivot.rotation.order = 'YXZ';
     const rigScene = new THREE.Group();
-    rigScene.position.set(0, -42, 10);
+    rigScene.position.set(...BOARD_LAYOUT.board.rigRootOffset);
     const workshopRigGroup = new THREE.Group();
     workshopRigGroup.visible = false;
     rigPivot.add(rigScene, workshopRigGroup);
@@ -409,36 +412,11 @@ export async function startApp() {
       const isPortrait = camera.aspect < 0.78;
       const isMobileLand = isMobileTouch && camera.aspect > 1.25 && innerHeight < 560;
       const pad = isMobileLand ? 1.48 : isPortrait ? 1.15 : 1.04;
-      let target, needH, needW;
-      if (zone === 'panel') {
-        target = new THREE.Vector3(24, isMobileLand ? 190 : 210, -2);
-        needH = 265 * pad; needW = 265 * pad;
-      } else if (zone === 'jbox') {
-        if (secId === 2) {
-          target = new THREE.Vector3(4, 0, 118);
-          needH = 185 * pad; needW = 230 * pad;
-        } else if (secId === 3) {
-          target = new THREE.Vector3(4, 10, -10);
-          needH = 145 * pad; needW = 205 * pad;
-        } else {
-          target = new THREE.Vector3(2, 55, 0);
-          needH = 142 * pad; needW = 148 * pad;
-        }
-      } else if (zone === 'bottom') {
-        if (secId === 2) {
-          target = new THREE.Vector3(6, -68, -10);
-          needH = 290 * pad; needW = 460 * pad;
-        } else if (secId === 3) {
-          target = new THREE.Vector3(6, -135, -10);
-          needH = 260 * pad; needW = 390 * pad;
-        } else {
-          target = new THREE.Vector3(6, -94, 0);
-          needH = 145 * pad; needW = 190 * pad;
-        }
-      } else {
-        target = new THREE.Vector3(0, isMobileLand ? -32 : 42, -10);
-        needH = 665 * pad; needW = 470 * pad;
-      }
+      const cfg = getLabCircuitConfig(secId);
+      const framing = cfg.getFocusFraming(zone, isMobileLand);
+      const target = new THREE.Vector3(...framing.target);
+      const needH = framing.needH * pad;
+      const needW = framing.needW * pad;
       const dist = Math.max((needH / 2) / Math.tan(vFov / 2), (needW / 2) / Math.tan(hFov / 2));
       camAnimTarget.copy(target);
       camAnimPos.copy(target).addScaledVector(CAM_DIR, dist);
@@ -466,7 +444,7 @@ export async function startApp() {
       isRearFlipped = false;
       targetBoardFlipY = 0;
       rigPivot.rotation.set(0, 0, 0);
-      rigPivot.position.set(0, 42, -10);
+      rigPivot.position.set(...BOARD_LAYOUT.board.rigCenter);
       const rBtn = document.getElementById('rearViewBtn');
       if (rBtn) {
         rBtn.textContent = '🔄 تدوير اللوحة للخلف (180°)';
@@ -728,7 +706,7 @@ export async function startApp() {
     let lastMnaSnapshot = null;
     let flowEnabled = true;
 
-    let mnaEngine = new ElectricalSimulationEngine(createSimpleLightingCircuit({ lampRatedPowerW: 100 }));
+    let mnaEngine = new ElectricalSimulationEngine(getLabCircuitConfig(1).createCircuit());
 
     const rcdBtn = document.getElementById('rcdBtn');
     const rcdText = document.getElementById('rcdText');
@@ -771,9 +749,15 @@ export async function startApp() {
     const probeMarkers = [];
 
     const meterGroupCommon = new THREE.Group(); meterGroupCommon.visible = false; rigScene.add(meterGroupCommon);
-    const meterGroup1 = new THREE.Group(); meterGroup1.visible = false; circuit1Group.add(meterGroup1);
-    const meterGroup2 = new THREE.Group(); meterGroup2.visible = false; circuit2Group.add(meterGroup2);
-    const meterGroup3 = new THREE.Group(); meterGroup3.visible = false; circuit3Group.add(meterGroup3);
+    const meterGroups = {
+      meterGroup1: new THREE.Group(),
+      meterGroup2: new THREE.Group(),
+      meterGroup3: new THREE.Group()
+    };
+    const { meterGroup1, meterGroup2, meterGroup3 } = meterGroups;
+    meterGroup1.visible = false; circuit1Group.add(meterGroup1);
+    meterGroup2.visible = false; circuit2Group.add(meterGroup2);
+    meterGroup3.visible = false; circuit3Group.add(meterGroup3);
 
     function addProbePoint(group, secGroup, nodeId, label, pos) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
@@ -787,31 +771,12 @@ export async function startApp() {
       probeMarkers.push(p);
     }
 
-    addProbePoint(meterGroupCommon, 0, 'n_src_L', 'تغذية L', [53, 272, 13]);
-    addProbePoint(meterGroupCommon, 0, 'n_src_N', 'تغذية N (0V)', [53, 272, 31]);
-    addProbePoint(meterGroupCommon, 0, 'n_rcd_L_out', 'مخرج التفاضلي L', [53, 174, 13]);
-    addProbePoint(meterGroupCommon, 0, 'n_mcb_bot_wire', 'مخرج القاطع L', [53, 160, -28.5]);
-    addProbePoint(meterGroupCommon, 0, 'n_mcb_N_out', 'مخرج القاطع N', [53, 160, -19.5]);
-
-    addProbePoint(meterGroup1, 1, 'n_sw_L_wire', 'قاطعة دخل L', [-5, -75, -56]);
-    addProbePoint(meterGroup1, 1, 'n_sw_1_wire', 'قاطعة خرج 1', [-5, -114, -32]);
-    addProbePoint(meterGroup1, 1, 'n_lamp_L', 'مصباح L', [4, -85, 48]);
-    addProbePoint(meterGroup1, 1, 'n_lamp_N', 'مصباح N', [4, -105, 48]);
-
-    addProbePoint(meterGroup2, 2, 'n_sw_L_wire', 'مزدوج دخل L', [-2, 19, -172]);
-    addProbePoint(meterGroup2, 2, 'n_sw_1_wire', 'مزدوج خرج 1', [-2, -18, -183]);
-    addProbePoint(meterGroup2, 2, 'n_sw_2_wire', 'مزدوج خرج 2', [-2, -18, -161]);
-    addProbePoint(meterGroup2, 2, 'n_lamp1_L', 'مصباح 1 L', [4, -137, 70.0]);
-    addProbePoint(meterGroup2, 2, 'n_lamp1_N', 'مصباح 1 N', [4, -137, 85.6]);
-    addProbePoint(meterGroup2, 2, 'n_lamp2_L', 'مصباح 2 L', [4, -137, -102.0]);
-    addProbePoint(meterGroup2, 2, 'n_lamp2_N', 'مصباح 2 N', [4, -137, -86.4]);
-
-    addProbePoint(meterGroup3, 3, 'n_vv1_L_wire', 'قاطعة 1 دخل L', [-2, -62, 115]);
-    addProbePoint(meterGroup3, 3, 'n_vv1_n1_wire', 'ناقل 1 (بنفسجي)', [-2, -86, 56]);
-    addProbePoint(meterGroup3, 3, 'n_vv1_n2_wire', 'ناقل 2 (بنفسجي)', [-2, -98, 56]);
-    addProbePoint(meterGroup3, 3, 'n_vv2_ret_wire', 'قاطعة 2 راجع L', [-2, -62, -135]);
-    addProbePoint(meterGroup3, 3, 'n_lamp_L', 'مصباح L', [4, -187, -16.4]);
-    addProbePoint(meterGroup3, 3, 'n_lamp_N', 'مصباح N', [4, -187, 0.2]);
+    LAB_COMMON_PROBES.forEach((p) => addProbePoint(meterGroupCommon, 0, p.nodeId, p.label, p.pos));
+    Object.values(LAB_CIRCUIT_REGISTRY).forEach((cfg) => {
+      const targetGroup = meterGroups[cfg.meterGroupKey];
+      if (!targetGroup) return;
+      cfg.probes.forEach((p) => addProbePoint(targetGroup, cfg.id, p.nodeId, p.label, p.pos));
+    });
 
     function refreshProbeColors() {
       probeMarkers.forEach((p) => {
@@ -875,80 +840,31 @@ export async function startApp() {
         if (isOn || mcb.state !== 'TRIPPED') mnaEngine.setMcbClosed('mcb_main', isOn);
       }
 
-      if (activeSectionId === 1) {
-        mnaEngine.setSwitchClosed('sw_wall', wallSwitchOn);
-      } else if (activeSectionId === 2) {
-        mnaEngine.setSwitchClosed('sw_k1', wallSwitchOn);
-        mnaEngine.setSwitchClosed('sw_k2', wallSwitch2On);
-      } else {
-        mnaEngine.setSwitchClosed('sw_k1_a', wallSwitchOn);
-        mnaEngine.setSwitchClosed('sw_k1_b', !wallSwitchOn);
-        mnaEngine.setSwitchClosed('sw_k2_a', wallSwitch2On);
-        mnaEngine.setSwitchClosed('sw_k2_b', !wallSwitch2On);
-      }
+      const cfg = getLabCircuitConfig(activeSectionId);
+      cfg.applySwitchInputs(mnaEngine, { wallSwitchOn, wallSwitch2On });
 
       let anyBreakerScrewOpen = false;
-      let commonSwitchScrewOpen = false;
-      let ret1ScrewOpen = false;
-      let ret2ScrewOpen = false;
       const openTerms = new Set();
+      const hotId = cfg.hotScrewTermId ?? 'swL';
       getActiveScrews().forEach((s) => {
-        const hotId = activeSectionId === 3 ? 'vv1L' : 'swL';
         const effTightness = looseThermalDemo && s.termId === hotId ? 0.2 : s.tightness;
         mnaEngine.setTerminalTightness(s.termId, effTightness, false);
         if (s.tightness <= 0.02) {
           openTerms.add(s.termId);
           if (s.kind === 'breaker') anyBreakerScrewOpen = true;
-          else if (s.termId === 'swL') commonSwitchScrewOpen = true;
-          else if (s.termId === 'sw1') ret1ScrewOpen = true;
-          else if (s.termId === 'sw2') ret2ScrewOpen = true;
         }
       });
-      if (circuit.branches.br_mcb_L?.kind === 'WIRE') circuit.branches.br_mcb_L.isBroken = anyBreakerScrewOpen;
-      if (circuit.branches.br_phase_to_switch?.kind === 'WIRE') circuit.branches.br_phase_to_switch.isBroken = commonSwitchScrewOpen;
 
-      if (activeSectionId === 1) {
-        if (circuit.branches.br_switched_return?.kind === 'WIRE') {
-          circuit.branches.br_switched_return.isBroken = ret1ScrewOpen || openTerms.has('lamp1_s1_L');
-        }
-        if (circuit.branches.br_lamp_neutral?.kind === 'WIRE') {
-          circuit.branches.br_lamp_neutral.isBroken = openTerms.has('lamp1_s1_N');
-        }
-        if (circuit.branches.br_lamp?.kind === 'LOAD') {
-          const nextPower = looseThermalDemo ? 2200 : 100;
-          if (circuit.branches.br_lamp.ratedPowerW !== nextPower) {
-            circuit.branches.br_lamp.ratedPowerW = nextPower;
-            circuit.branches.br_lamp.nominalResistance = (230 * 230) / nextPower;
-          }
-        }
-      } else if (activeSectionId === 2) {
-        if (circuit.branches.br_return_1?.kind === 'WIRE') circuit.branches.br_return_1.isBroken = ret1ScrewOpen || openTerms.has('lamp1_s2_L');
-        if (circuit.branches.br_lamp1_neutral?.kind === 'WIRE') circuit.branches.br_lamp1_neutral.isBroken = openTerms.has('lamp1_s2_N');
-        if (circuit.branches.br_return_2?.kind === 'WIRE') circuit.branches.br_return_2.isBroken = ret2ScrewOpen || openTerms.has('lamp2_s2_L');
-        if (circuit.branches.br_lamp2_neutral?.kind === 'WIRE') circuit.branches.br_lamp2_neutral.isBroken = openTerms.has('lamp2_s2_N');
-        if (circuit.branches.br_lamp_1?.kind === 'LOAD') {
-          const nextPower = looseThermalDemo ? 2200 : 100;
-          if (circuit.branches.br_lamp_1.ratedPowerW !== nextPower) {
-            circuit.branches.br_lamp_1.ratedPowerW = nextPower;
-            circuit.branches.br_lamp_1.nominalResistance = (230 * 230) / nextPower;
-          }
-        }
-      } else {
-        const nav1WagoOpen = Boolean(wagoNav1_s3?.leverStates?.some(Boolean));
-        const nav2WagoOpen = Boolean(wagoNav2_s3?.leverStates?.some(Boolean));
-        if (circuit.branches.br_phase_to_vv1?.kind === 'WIRE') circuit.branches.br_phase_to_vv1.isBroken = openTerms.has('vv1L');
-        if (circuit.branches.br_navette_1?.kind === 'WIRE') circuit.branches.br_navette_1.isBroken = nav1WagoOpen || openTerms.has('vv1N1') || openTerms.has('vv2N1');
-        if (circuit.branches.br_navette_2?.kind === 'WIRE') circuit.branches.br_navette_2.isBroken = nav2WagoOpen || openTerms.has('vv1N2') || openTerms.has('vv2N2');
-        if (circuit.branches.br_switched_return?.kind === 'WIRE') circuit.branches.br_switched_return.isBroken = openTerms.has('vv2Ret') || openTerms.has('lampVv_s3_L');
-        if (circuit.branches.br_lamp_neutral?.kind === 'WIRE') circuit.branches.br_lamp_neutral.isBroken = openTerms.has('lampVv_s3_N');
-        if (circuit.branches.br_lamp?.kind === 'LOAD') {
-          const nextPower = looseThermalDemo ? 2200 : 100;
-          if (circuit.branches.br_lamp.ratedPowerW !== nextPower) {
-            circuit.branches.br_lamp.ratedPowerW = nextPower;
-            circuit.branches.br_lamp.nominalResistance = (230 * 230) / nextPower;
-          }
-        }
-      }
+      cfg.applyFaultAndScrewMap({
+        circuit,
+        openTerms,
+        anyBreakerScrewOpen,
+        openWagos: {
+          nav1: Boolean(wagoNav1_s3?.leverStates?.some(Boolean)),
+          nav2: Boolean(wagoNav2_s3?.leverStates?.some(Boolean))
+        },
+        looseThermalDemo
+      });
     }
 
     let simSteady = false;
@@ -976,71 +892,21 @@ export async function startApp() {
       const allSwitchScrewsTight = activeScrews.filter((s) => s.kind === 'switch').every((s) => s.tightness >= 0.5);
       const allLampScrewsTight = activeScrews.filter((s) => s.kind === 'lamp').every((s) => s.tightness >= 0.5);
 
-      let anyLit = false, lampV = 0, totalI = 0, totalW = 0;
-
-      if (activeSectionId === 1 || activeSectionId === 3) {
-        const lampObj = activeSectionId === 3 ? lampVv : lampSingle;
-        const lampBr = circuit.branches.br_lamp;
-        const ratio = lampBr && lampBr.kind === 'LOAD' ? Math.min(1.2, Math.max(0, lampBr.operatingRatio)) : 0;
-        const lampLit = snap.isConverged && ratio > 0.05;
-        anyLit = lampLit;
-        lampObj.setLitRatio(ratio, lampLit, lampBrightnessMult);
-        lampV = Math.abs((circuit.nodes.n_lamp_L?.voltage ?? 0) - (circuit.nodes.n_lamp_N?.voltage ?? 0));
-        totalI = lampBr ? Math.abs(lampBr.current) : 0;
-        totalW = lampBr && lampBr.kind === 'LOAD' ? lampBr.actualPowerW : 0;
-
-        lampStatusEl.className = lampLit ? 'lit' : 'unlit';
-        const titlePrefix = activeSectionId === 3 ? 'ذهاب وإياب' : 'مصباح الغرفة';
-        if (lampLit) {
-          const viaLabel = activeSectionId === 3
-            ? (wallSwitchOn ? ' (عبر ممر 1)' : ' (عبر ممر 2)')
-            : '';
-          lampStatusEl.textContent = ratio < 0.9 ? `${titlePrefix}: إضاءة ضعيفة (${Math.round(ratio * 100)}%)` : `${titlePrefix}: مضيء${viaLabel} 💡`;
-        } else if (rcd?.state === 'TRIPPED') {
-          lampStatusEl.textContent = `${titlePrefix}: منطفئ (فصل التفاضلي 30mA ⚡)`;
-        } else if (!rcdOn) {
-          lampStatusEl.textContent = `${titlePrefix}: منطفئ (التفاضلي مفصول)`;
-        } else if (mcb?.state === 'TRIPPED') {
-          lampStatusEl.textContent = mcb.tripReason === 'MAGNETIC_SHORT_CIRCUIT'
-            ? `${titlePrefix}: منطفئ (فصل مغناطيسي - قصر!)` : `${titlePrefix}: منطفئ (فصل حراري - حمل زائد!)`;
-        } else if (!isOn) {
-          lampStatusEl.textContent = `${titlePrefix}: منطفئ (القاطع مفصول)`;
-        } else if (!allBreakerScrewsTight) {
-          lampStatusEl.textContent = `${titlePrefix}: منطفئ (برغي القاطع مفكوك)`;
-        } else if (!allSwitchScrewsTight) {
-          lampStatusEl.textContent = `${titlePrefix}: منطفئ (برغي القاطعة مفكوك)`;
-        } else if (!allLampScrewsTight) {
-          lampStatusEl.textContent = `${titlePrefix}: منطفئ (برغي حامل المصباح مفكوك)`;
-        } else {
-          lampStatusEl.textContent = activeSectionId === 3
-            ? 'ذهاب وإياب: منطفئ (القاطعتان في وضعين متعاكسين)'
-            : 'مصباح الغرفة: منطفئ (قاطعة الإنارة مطفأة)';
-        }
-      } else {
-        const l1 = circuit.branches.br_lamp_1;
-        const l2 = circuit.branches.br_lamp_2;
-        const r1 = l1 && l1.kind === 'LOAD' ? Math.min(1.2, Math.max(0, l1.operatingRatio)) : 0;
-        const r2 = l2 && l2.kind === 'LOAD' ? Math.min(1.2, Math.max(0, l2.operatingRatio)) : 0;
-        const lit1 = snap.isConverged && r1 > 0.05;
-        const lit2 = snap.isConverged && r2 > 0.05;
-        anyLit = lit1 || lit2;
-        lampDbl1.setLitRatio(r1, lit1, lampBrightnessMult);
-        lampDbl2.setLitRatio(r2, lit2, lampBrightnessMult);
-
-        const v1 = Math.abs((circuit.nodes.n_lamp1_L?.voltage ?? 0) - (circuit.nodes.n_lamp1_N?.voltage ?? 0));
-        const v2 = Math.abs((circuit.nodes.n_lamp2_L?.voltage ?? 0) - (circuit.nodes.n_lamp2_N?.voltage ?? 0));
-        lampV = Math.max(v1, v2);
-        totalI = (l1 ? Math.abs(l1.current) : 0) + (l2 ? Math.abs(l2.current) : 0);
-        totalW = (l1 && l1.kind === 'LOAD' ? l1.actualPowerW : 0) + (l2 && l2.kind === 'LOAD' ? l2.actualPowerW : 0);
-
-        lampStatusEl.className = anyLit ? 'lit' : 'unlit';
-        if (lit1 && lit2) lampStatusEl.textContent = 'مزدوجة: المصباحان 1 و 2 مضيئان 💡💡';
-        else if (lit1) lampStatusEl.textContent = 'مزدوجة: المصباح 1 مضيء • 2 منطفئ 💡';
-        else if (lit2) lampStatusEl.textContent = 'مزدوجة: المصباح 2 مضيء • 1 منطفئ 💡';
-        else if (rcd?.state === 'TRIPPED') lampStatusEl.textContent = 'مزدوجة: منطفئ (فصل التفاضلي 30mA ⚡)';
-        else if (!rcdOn || !isOn) lampStatusEl.textContent = 'مزدوجة: منطفئ (القاطع أو التفاضلي مفصول)';
-        else lampStatusEl.textContent = 'مزدوجة: المصباحان منطفئان ○';
-      }
+      const cfg = getLabCircuitConfig(activeSectionId);
+      const { lampLit, lampV, totalI, totalW, statusText: nextStatusText } = cfg.readDisplayState({
+        circuit,
+        snap,
+        wallSwitchOn,
+        rcdOn,
+        isOn,
+        allBreakerScrewsTight,
+        allSwitchScrewsTight,
+        allLampScrewsTight,
+        lampBrightnessMult,
+        lamps: { lampSingle, lampDbl1, lampDbl2, lampVv }
+      });
+      lampStatusEl.className = lampLit ? 'lit' : 'unlit';
+      lampStatusEl.textContent = nextStatusText;
 
       if (!snap.isConverged) {
         mnaReadoutEl.className = 'danger';
@@ -1344,22 +1210,22 @@ export async function startApp() {
 
     function switchActiveSection(secId) {
       activeSectionId = secId;
-      sec13CommonGroup.visible = secId === 1;
-      circuit1Group.visible = secId === 1;
-      circuit2Group.visible = secId === 2;
-      circuit3Group.visible = secId === 3;
-      junctionBoxGroup.visible = secId === 1;
-      junctionBoxSec2Group.visible = secId === 2;
-      junctionBoxSec3Group.visible = secId === 3;
-      jbSec1Group.visible = secId === 1;
+      const cfg = getLabCircuitConfig(secId);
+      const groupRefs = {
+        sec13CommonGroup,
+        circuit1Group,
+        circuit2Group,
+        circuit3Group,
+        junctionBoxGroup,
+        junctionBoxSec2Group,
+        junctionBoxSec3Group,
+        jbSec1Group
+      };
+      for (const [k, vis] of Object.entries(cfg.visibleGroups)) {
+        if (groupRefs[k]) groupRefs[k].visible = vis;
+      }
 
-      mnaEngine = new ElectricalSimulationEngine(
-        secId === 1
-          ? createSimpleLightingCircuit({ lampRatedPowerW: 100 })
-          : secId === 2
-            ? createDoubleLightingCircuit({ lamp1PowerW: 100, lamp2PowerW: 100 })
-            : createVaEtVientCircuit({ lampRatedPowerW: 100 })
-      );
+      mnaEngine = new ElectricalSimulationEngine(cfg.createCircuit());
       if (looseThermalDemo) {
         looseThermalDemo = false;
         faultLooseBtn.textContent = '🔥 برغي مرتخٍ (0.2)';
@@ -1375,7 +1241,7 @@ export async function startApp() {
       rebuildScrewButtons();
       refreshSwitchBarLabels();
 
-      lessonsBtn.textContent = `📚 التمارين (${secId}/6)`;
+      lessonsBtn.textContent = `📚 التمارين (${secId}/${CURRICULUM_SECTIONS.length})`;
       sectionCards.forEach((card, id) => card.classList.toggle('active', id === secId));
       lessonsToast.className = '';
       setLessonsDrawerOpen(false);
@@ -1512,10 +1378,10 @@ export async function startApp() {
       sectionCards.set(sec.id, card);
     });
 
-    // Deep-link launch from 2.5D Schematic mode (?tp=1..6&sol=0|1)
+    // Deep-link launch from 2.5D Schematic mode (?tp=1..N&sol=0|1)
     const startupParams = new URLSearchParams(window.location.search);
     const startupTp = Number(startupParams.get('tp'));
-    if (startupTp >= 1 && startupTp <= 6) {
+    if (startupTp >= 1 && startupTp <= CURRICULUM_SECTIONS.length) {
       const wantSol = startupParams.get('sol') === '1';
       setTimeout(() => {
         enterWorkshopMode(startupTp, wantSol);
@@ -1705,7 +1571,7 @@ export async function startApp() {
         const dyPx = e.clientY - activeBoardDrag.startY;
         rigPivot.position.y = THREE.MathUtils.clamp(
           activeBoardDrag.startRigY - dyPx * activeBoardDrag.unitsPerPx,
-          -260,
+          BOARD_LAYOUT.board.scrollClampY[0],
           340
         );
         markShadowDirty(110);

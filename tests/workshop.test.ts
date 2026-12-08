@@ -14,6 +14,13 @@ import {
   computeZoneFocusBox
 } from '../src/workshop/boardLayout.js';
 import { getComponentWorldPos } from '../src/workshop/workshopRouter.js';
+import {
+  LAB_CIRCUIT_REGISTRY,
+  LAB_COMMON_PROBES,
+  getLabCircuitConfig
+} from '../src/scene/labCircuitRegistry.js';
+import { createLabReadOnlySession } from '../src/scene/labReadOnlyAdapter.js';
+import { CURRICULUM_SECTIONS } from '../src/ui/curriculumData.js';
 
 test('wireHopOvers injects semicircular bridges at planar crossings and strips cleanly', () => {
   const entries = [
@@ -192,4 +199,35 @@ test('Parametric Board Layout, dynamic 1~/3~ mains supply, and Box3 zone framing
 
   assert.ok(dinBox.target[1] > fieldBox.target[1], 'DIN zone focus center Y must sit above field zone focus center Y');
   assert.ok(allBox.needH > dinBox.needH && allBox.needH > fieldBox.needH, 'Full board framing must span taller than single zone');
+});
+
+test('Lab Circuit Registry & Read-Only Dynamic Adapter cover all curriculum TPs cleanly', () => {
+  assert.ok(LAB_COMMON_PROBES.length >= 5);
+  for (const id of [1, 2, 3]) {
+    const cfg = getLabCircuitConfig(id);
+    assert.equal(cfg.id, id);
+    const circuit = cfg.createCircuit();
+    assert.ok(circuit && circuit.nodes && circuit.branches);
+    assert.ok(Array.isArray(cfg.probes) && cfg.probes.length >= 4);
+    assert.ok(cfg.getFocusFraming('all', false).needH > cfg.getFocusFraming('panel', false).needH);
+  }
+  assert.equal(Object.keys(LAB_CIRCUIT_REGISTRY).length, 3);
+
+  for (const sec of CURRICULUM_SECTIONS) {
+    const session = createLabReadOnlySession(sec.id);
+    assert.equal(session.isReadOnly, true);
+    const probes = session.getProbes();
+    assert.ok(probes.length >= 8, `${sec.tpCode} read-only probes should auto-derive from mounted terminals`);
+    const routedWires = session.routeAllDynamicWires();
+    assert.ok(Array.isArray(routedWires) && routedWires.length >= 6);
+    for (const w of routedWires) {
+      assert.ok(Array.isArray(w.waypoints) && w.waypoints.length >= 2, `${sec.tpCode} wire ${w.id} routed`);
+    }
+    const srcL = probes.find((p) => p.terminalId.includes('L_OUT') || p.terminalId.includes('L_IN'));
+    const srcN = probes.find((p) => p.terminalId.includes('N_OUT') || p.terminalId.includes('N_IN'));
+    if (srcL && srcN) {
+      const m = session.measureProbePair(srcL, srcN);
+      assert.ok(Number.isFinite(m.voltageDiff), `${sec.tpCode} probe diff must be finite`);
+    }
+  }
 });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { detectWirePointCollisions } from '../core-js/engine/pointTracer.js';
 import { injectSemicircularHopOvers } from '../core-js/engine/wireHopOvers.js';
+import { buildChamferedOrthoCurve } from './prefabs/geometryUtils.js';
 
 export const WIRE_COLORS = {
   BLUE_WIRE: 0x2563eb,
@@ -222,79 +223,13 @@ export function createWiringManager({ scene, sec13CommonGroup, circuit1Group, ci
   }
 
   function addOrthoWire(pts, colorHex, radius = 1.25, cornerRadius = 3.2, parentGroup = scene, wireTag = '') {
-    const vectors = [];
-    const arcFlags = [];
-    for (const p of pts) {
-      const v = new THREE.Vector3(p[0], p[1], p[2]);
-      const isArc = p[3] === 'arc';
-      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) continue;
-      if (vectors.length === 0 || vectors[vectors.length - 1].distanceTo(v) > 0.05) {
-        vectors.push(v);
-        arcFlags.push(isArc);
-      }
-    }
     const mat = getWireMat(colorHex);
     const wireGroup = new THREE.Group();
-    if (vectors.length < 2) {
+    const { curvePath, cornerCount, hopCount } = buildChamferedOrthoCurve(pts, { cornerRadius });
+    if (!curvePath) {
       parentGroup.add(wireGroup);
       wireGroup.userData.track = null;
       return wireGroup;
-    }
-    const curvePath = new THREE.CurvePath();
-
-    let cursor = vectors[0].clone();
-    let cornerCount = 0;
-    let hopCount = 0;
-
-    for (let i = 1; i < vectors.length - 1; i++) {
-      if (arcFlags[i]) {
-        const arcPts = [vectors[i].clone()];
-        let j = i + 1;
-        while (j < vectors.length && arcFlags[j]) {
-          arcPts.push(vectors[j].clone());
-          j++;
-        }
-        if (cursor.distanceTo(arcPts[0]) > 0.05) {
-          curvePath.add(new THREE.LineCurve3(cursor, arcPts[0]));
-        }
-        if (arcPts.length >= 2) {
-          curvePath.add(new THREE.CatmullRomCurve3(arcPts, false, 'centripetal', 0.5));
-          hopCount += 1;
-        }
-        cursor = arcPts[arcPts.length - 1].clone();
-        i = j - 1;
-        continue;
-      }
-
-      const prev = cursor;
-      const corner = vectors[i];
-      const next = vectors[i + 1];
-
-      const inVec = new THREE.Vector3().subVectors(corner, prev);
-      const outVec = new THREE.Vector3().subVectors(next, corner);
-      const inLen = inVec.length();
-      const outLen = outVec.length();
-      if (inLen < 0.01 || outLen < 0.01) continue;
-
-      inVec.normalize();
-      outVec.normalize();
-      const r = Math.min(cornerRadius, inLen * 0.42, outLen * 0.42);
-
-      const pBefore = corner.clone().addScaledVector(inVec, -r);
-      const pAfter = corner.clone().addScaledVector(outVec, r);
-
-      if (prev.distanceTo(pBefore) > 0.05) {
-        curvePath.add(new THREE.LineCurve3(prev, pBefore));
-      }
-      curvePath.add(new THREE.QuadraticBezierCurve3(pBefore, corner, pAfter));
-      cornerCount += 1;
-
-      cursor = pAfter;
-    }
-
-    const last = vectors[vectors.length - 1];
-    if (cursor.distanceTo(last) > 0.05) {
-      curvePath.add(new THREE.LineCurve3(cursor, last));
     }
 
     if (curvePath.curves.length > 0) {
