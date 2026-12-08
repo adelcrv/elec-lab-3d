@@ -10,10 +10,12 @@ import { getDeviceSpec } from '../src/workshop/deviceRegistry.js';
 import {
   BOARD_LAYOUT,
   createBoardLayoutProfile,
+  getDriviaStaticAABBs,
   getMainsSupplySpec,
   computeZoneFocusBox
 } from '../src/workshop/boardLayout.js';
-import { getComponentWorldPos } from '../src/workshop/workshopRouter.js';
+import { buildComponentAABBs, getComponentWorldPos } from '../src/workshop/workshopRouter.js';
+import { detectWireObstacleCollisions } from '../src/core/engine/pointTracer.ts';
 import {
   LAB_CIRCUIT_REGISTRY,
   LAB_COMMON_PROBES,
@@ -304,4 +306,111 @@ test('Centralized Assets Manifest exposes all CAD paths, Modelec presets, and at
   assert.equal(FINISH_PRESETS.length, 5);
   assert.equal(BOARD_FINISH_PRESETS.length, 4);
   assert.ok(getModelecTextureUrl('Modelec Matt White.jpg').includes('Modelec%20Matt%20White.jpg'));
+});
+
+test('Drivia CAD obstacle collision detector catches wall/lug penetrations while mains supply feeds clear cleanly', () => {
+  const driviaObstacles = getDriviaStaticAABBs();
+
+  // Verify passive 1~ and 3~ mains feeds clear Drivia lugs cleanly
+  for (const mode of ['single_230v', 'three_400v']) {
+    const eng = new FreeWorkshopEngine(mode);
+    const mainsSpec = getMainsSupplySpec(mode);
+    const comps = eng.getComponents();
+    const terms = eng.getTerminals();
+    const rcd = comps.find((c) => c.kind === 'rcd_main' || c.kind === 'rcd_4p');
+    const pe = comps.find((c) => c.kind === 'busbar_pe');
+    const allObs = buildComponentAABBs(comps, true);
+
+    const feedTracks = [];
+    for (const feed of mainsSpec.feeds) {
+      const targetComp = feed.isEarth ? pe : rcd;
+      const targetTerm = terms.find((t) => t.componentId === targetComp.id && t.portKey === feed.portKey);
+      const wp = eng.getTerminalWorldPos(targetTerm);
+      const startX = mainsSpec.blockPos[0] + feed.dx;
+      const startZ = mainsSpec.blockPos[2] + feed.dz;
+      const pts = feed.isEarth
+        ? [[startX, mainsSpec.entryY, startZ], [wp[0], mainsSpec.entryY, startZ], [wp[0], feed.bendY, startZ], [wp[0], feed.bendY, wp[2]], wp]
+        : [[startX, mainsSpec.entryY, startZ], [startX, feed.bendY, startZ], [startX, feed.bendY, wp[2]], [wp[0], feed.bendY, wp[2]], wp];
+      feedTracks.push({
+        id: `feed_${mode}_${feed.key}`,
+        wireTag: feed.key,
+        ignoreObstacleIds: [targetComp.id],
+        samples: pts.map((p) => ({ x: p[0], y: p[1], z: p[2] }))
+      });
+    }
+    const hits = detectWireObstacleCollisions(feedTracks, allObs, { endpointExemptSegments: 2 });
+    assert.equal(hits.length, 0, `${mode} mains feed collided: ${JSON.stringify(hits)}`);
+  }
+
+  // Verify legacy bug coordinate (X=18, Y=319->268, Z=+127) IS detected inside drivia_lug_top_left
+  const badHits = detectWireObstacleCollisions(
+    [
+      {
+        id: 'legacy_neutral',
+        wireTag: 'N',
+        samples: [
+          { x: 18, y: 319, z: 127 },
+          { x: 18, y: 268, z: 127 }
+        ]
+      }
+    ],
+    driviaObstacles
+  );
+  assert.ok(badHits.length >= 1 && badHits[0].obstacleId === 'drivia_lug_top_left');
+});
+
+test('User can interactively wire Mains Supply directly to MCB/3P/Loads and engine validates protection & penetration', () => {
+  // 1) Interactive 230V 1~ wiring: remove RCD, wire mains__L & mains__N directly into mcb_1pn -> switch_simple -> lamp_e27
+  const eng = new FreeWorkshopEngine('single_230v');
+  eng.removeComponent('rcd_main');
+  const mcb = eng.addComponent('mcb_1pn', 3);
+  const sw = eng.addComponent('switch_simple', 2);
+  const lamp = eng.addComponent('lamp_e27', 0);
+
+  assert.ok(eng.addWire('mains__L', `${mcb.id}__L_IN`, 'RED', 2.5, 'L'));
+  assert.ok(eng.addWire('mains__N', `${mcb.id}__N_IN`, 'BLUE', 2.5, 'N'));
+  assert.ok(eng.addWire(`${mcb.id}__L_OUT`, `${sw.id}__L`, 'RED', 1.5, 'L'));
+  assert.ok(eng.addWire(`${sw.id}__OUT1`, `${lamp.id}__L`, 'ORANGE', 1.5, 'SWITCHED_RETURN'));
+  assert.ok(eng.addWire(`${mcb.id}__N_OUT`, `${lamp.id}__N`, 'BLUE', 1.5, 'N'));
+
+  eng.toggleComponentControl(mcb.id);
+  eng.toggleComponentControl(sw.id);
+  const telem = eng.getTelemetry();
+  assert.ok((telem.lampLitRatio[lamp.id] ?? 0) > 0.9, 'Lamp fed from mains -> MCB -> Switch must light cleanly');
+  assert.equal(
+    telem.complianceFindings.filter((f) => f.ruleId === 'wire_obstacle_penetration' || f.ruleId === 'unprotected_direct_mains').length,
+    0
+  );
+
+  // 2) Intentional obstacle penetration on a manual wire must be flagged by complianceEngine
+  const badWire = eng.getWires()[0];
+  eng.updateWire(badWire.id, {
+    manualWaypoints: [
+      [28, 319, 66],
+      [18, 300, 127],
+      [44.5, 239.5, 53]
+    ]
+  });
+  const penFindings = eng.getTelemetry().complianceFindings.filter((f) => f.ruleId === 'wire_obstacle_penetration');
+  assert.ok(penFindings.length >= 1, 'Manual wire cutting through Drivia lug must emit wire_obstacle_penetration');
+
+  // 3) Unprotected direct mains -> lamp without breaker triggers unprotected_direct_mains
+  const engUnsafe = new FreeWorkshopEngine('single_230v');
+  engUnsafe.removeComponent('rcd_main');
+  const unsafeLamp = engUnsafe.addComponent('lamp_e27', 1);
+  engUnsafe.addWire('mains__L', `${unsafeLamp.id}__L`, 'RED', 1.5, 'L');
+  engUnsafe.addWire('mains__N', `${unsafeLamp.id}__N`, 'BLUE', 1.5, 'N');
+  const unprotFindings = engUnsafe.getTelemetry().complianceFindings.filter((f) => f.ruleId === 'unprotected_direct_mains');
+  assert.ok(unprotFindings.length >= 1, 'Direct mains->lamp without breaker must emit unprotected_direct_mains error');
+
+  // 4) Interactive 400V 3~ mains wiring -> mcb_3p & PE busbar
+  const eng3P = new FreeWorkshopEngine('three_400v');
+  eng3P.removeComponent('rcd_main');
+  const mcb3p = eng3P.addComponent('mcb_3p', 3);
+  assert.ok(eng3P.addWire('mains__L1', `${mcb3p.id}__L1_IN`, 'RED', 4, 'L'));
+  assert.ok(eng3P.addWire('mains__L2', `${mcb3p.id}__L2_IN`, 'BROWN', 4, 'L'));
+  assert.ok(eng3P.addWire('mains__L3', `${mcb3p.id}__L3_IN`, 'BLACK', 4, 'L'));
+  assert.ok(eng3P.addWire('mains__PE', 'busbar_pe__PE_1', 'GREEN_YELLOW', 4, 'PE'));
+  const t3 = eng3P.getTelemetry();
+  assert.equal(t3.complianceFindings.filter((f) => f.ruleId === 'wire_obstacle_penetration').length, 0);
 });

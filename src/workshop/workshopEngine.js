@@ -1,6 +1,7 @@
 import { ElectricalSimulationEngine } from '../core-js/engine/simulationEngine.js';
 import { runComplianceCheck } from './complianceEngine.js';
 import {
+  buildMainsSupplyTerminals,
   buildTerminalsForComponent,
   computeAutoWireWaypoints,
   getComponentWorldPos,
@@ -556,6 +557,7 @@ export class FreeWorkshopEngine {
       const basePts = Array.isArray(wire.manualWaypoints) ? wire.manualWaypoints : wire.waypoints;
       wire.manualWaypoints = slideWireSegmentOrtho(basePts, segIdx, delta);
       wire.waypoints = wire.manualWaypoints.map((p) => [...p]);
+      wire.orthoWaypoints = wire.waypoints.map((p) => [...p]);
       this.refreshTerminalsAndSim();
       return wire;
     }
@@ -565,6 +567,7 @@ export class FreeWorkshopEngine {
       const basePts = Array.isArray(wire.manualWaypoints) ? wire.manualWaypoints : wire.waypoints;
       wire.manualWaypoints = splitWireSegmentForBend(basePts, segIdx, point);
       wire.waypoints = wire.manualWaypoints.map((p) => [...p]);
+      wire.orthoWaypoints = wire.waypoints.map((p) => [...p]);
       this.refreshTerminalsAndSim();
       return wire;
     }
@@ -576,6 +579,7 @@ export class FreeWorkshopEngine {
     wire.laneOffsetMm = Math.max(-22, Math.min(22, wire.laneOffsetMm));
     if (Array.isArray(wire.manualWaypoints) && wire.manualWaypoints.length >= 2) {
       wire.waypoints = wire.manualWaypoints.map((p) => [...p]);
+      wire.orthoWaypoints = wire.waypoints.map((p) => [...p]);
     } else {
       const tFrom = this.terminalsById.get(wire.fromTerminalId);
       const tTo = this.terminalsById.get(wire.toTerminalId);
@@ -618,6 +622,9 @@ export class FreeWorkshopEngine {
 
   refreshTerminalsAndSim() {
     this.terminalsById.clear();
+    for (const mt of buildMainsSupplyTerminals(this.supplyMode)) {
+      this.terminalsById.set(mt.id, mt);
+    }
     for (const c of this.components) {
       c.terminals = buildTerminalsForComponent(c);
       for (const t of c.terminals) {
@@ -747,24 +754,12 @@ export class FreeWorkshopEngine {
       };
     };
 
-    const peComps = this.components.filter((c) => c.kind === 'busbar_pe');
-    peComps.forEach((pe) => {
-      branches[`br_pe_bar_feed_${pe.id}`] = {
-        id: `br_pe_bar_feed_${pe.id}`,
-        kind: 'WIRE',
-        nodeA: 'supply_PE',
-        nodeB: intNode(`${pe.id}__PE_1`),
-        effectiveResistance: 0.01,
-        current: 0,
-        color: 'GREEN_YELLOW',
-        role: 'PE',
-        crossSectionMm2: 6,
-        lengthMeters: 0.5,
-        maxAmpacityA: 32,
-        temperatureC: 25,
-        isBroken: false
-      };
-    });
+    const hasExplicitMainsWireTo = (targetTermId) =>
+      this.wires.some(
+        (w) =>
+          (w.fromTerminalId === targetTermId && w.toTerminalId.startsWith('mains__')) ||
+          (w.toTerminalId === targetTermId && w.fromTerminalId.startsWith('mains__'))
+      );
 
     const mkWireBr = (id, nodeA, nodeB, col, role) => {
       branches[id] = {
@@ -784,6 +779,35 @@ export class FreeWorkshopEngine {
       };
     };
 
+    // Always bind interactive Mains Supply Header terminals directly to voltage sources
+    if (this.terminalsById.has('mains__N')) mkWireBr('br_mains_src_N', 'supply_N', intNode('mains__N'), 'BLUE', 'N');
+    if (this.terminalsById.has('mains__L')) mkWireBr('br_mains_src_L', 'supply_L', intNode('mains__L'), 'RED', 'L');
+    if (this.terminalsById.has('mains__L1')) mkWireBr('br_mains_src_L1', 'supply_L', intNode('mains__L1'), 'RED', 'L');
+    if (this.terminalsById.has('mains__L2')) mkWireBr('br_mains_src_L2', 'supply_L2', intNode('mains__L2'), 'BROWN', 'L');
+    if (this.terminalsById.has('mains__L3')) mkWireBr('br_mains_src_L3', 'supply_L3', intNode('mains__L3'), 'BLACK', 'L');
+    if (this.terminalsById.has('mains__PE')) mkWireBr('br_mains_src_PE', 'supply_PE', intNode('mains__PE'), 'GREEN_YELLOW', 'PE');
+
+    const peComps = this.components.filter((c) => c.kind === 'busbar_pe');
+    peComps.forEach((pe) => {
+      if (!hasExplicitMainsWireTo(`${pe.id}__PE_1`)) {
+        branches[`br_pe_bar_feed_${pe.id}`] = {
+          id: `br_pe_bar_feed_${pe.id}`,
+          kind: 'WIRE',
+          nodeA: 'supply_PE',
+          nodeB: intNode(`${pe.id}__PE_1`),
+          effectiveResistance: 0.01,
+          current: 0,
+          color: 'GREEN_YELLOW',
+          role: 'PE',
+          crossSectionMm2: 6,
+          lengthMeters: 0.5,
+          maxAmpacityA: 32,
+          temperatureC: 25,
+          isBroken: false
+        };
+      }
+    });
+
     const rcdComps = this.components.filter((c) => c.kind === 'rcd_main' || c.kind === 'rcd_4p');
     rcdComps.forEach((rcdComp) => {
       const rcdClosed = Boolean(rcdComp.isClosed && !rcdComp.tripped);
@@ -795,17 +819,17 @@ export class FreeWorkshopEngine {
       const nBrId = `br_${rcdComp.id}_N`;
 
       if (rcdComp.kind === 'rcd_4p') {
-        mkWireBr(`br_mains_l1_${rcdComp.id}`, 'supply_L', intNode(`${rcdComp.id}__L1_IN`), 'RED', 'L');
-        mkWireBr(`br_mains_l2_${rcdComp.id}`, 'supply_L2', intNode(`${rcdComp.id}__L2_IN`), 'BROWN', 'L');
-        mkWireBr(`br_mains_l3_${rcdComp.id}`, 'supply_L3', intNode(`${rcdComp.id}__L3_IN`), 'BLACK', 'L');
-        mkWireBr(`br_mains_n_${rcdComp.id}`, 'supply_N', intNode(rcdNIn), 'BLUE', 'N');
+        if (!hasExplicitMainsWireTo(`${rcdComp.id}__L1_IN`)) mkWireBr(`br_mains_l1_${rcdComp.id}`, 'supply_L', intNode(`${rcdComp.id}__L1_IN`), 'RED', 'L');
+        if (!hasExplicitMainsWireTo(`${rcdComp.id}__L2_IN`)) mkWireBr(`br_mains_l2_${rcdComp.id}`, 'supply_L2', intNode(`${rcdComp.id}__L2_IN`), 'BROWN', 'L');
+        if (!hasExplicitMainsWireTo(`${rcdComp.id}__L3_IN`)) mkWireBr(`br_mains_l3_${rcdComp.id}`, 'supply_L3', intNode(`${rcdComp.id}__L3_IN`), 'BLACK', 'L');
+        if (!hasExplicitMainsWireTo(rcdNIn)) mkWireBr(`br_mains_n_${rcdComp.id}`, 'supply_N', intNode(rcdNIn), 'BLUE', 'N');
         addSwitchBr(lBrId, intNode(rcdLIn), intNode(rcdLOut), rcdClosed);
         addSwitchBr(`br_${rcdComp.id}_L2`, intNode(`${rcdComp.id}__L2_IN`), intNode(`${rcdComp.id}__L2_OUT`), rcdClosed);
         addSwitchBr(`br_${rcdComp.id}_L3`, intNode(`${rcdComp.id}__L3_IN`), intNode(`${rcdComp.id}__L3_OUT`), rcdClosed);
         addSwitchBr(nBrId, intNode(rcdNIn), intNode(rcdNOut), rcdClosed);
       } else {
-        mkWireBr(`br_mains_l_${rcdComp.id}`, 'supply_L', intNode(rcdLIn), 'RED', 'L');
-        mkWireBr(`br_mains_n_${rcdComp.id}`, 'supply_N', intNode(rcdNIn), 'BLUE', 'N');
+        if (!hasExplicitMainsWireTo(rcdLIn)) mkWireBr(`br_mains_l_${rcdComp.id}`, 'supply_L', intNode(rcdLIn), 'RED', 'L');
+        if (!hasExplicitMainsWireTo(rcdNIn)) mkWireBr(`br_mains_n_${rcdComp.id}`, 'supply_N', intNode(rcdNIn), 'BLUE', 'N');
         addSwitchBr(lBrId, intNode(rcdLIn), intNode(rcdLOut), rcdClosed);
         addSwitchBr(nBrId, intNode(rcdNIn), intNode(rcdNOut), rcdClosed);
       }
@@ -975,7 +999,13 @@ export class FreeWorkshopEngine {
     }
 
     const labels = new Map();
-    const seeds = [];
+    const seeds = [
+      ['mains__L', 'L1'],
+      ['mains__L1', 'L1'],
+      ['mains__L2', 'L2'],
+      ['mains__L3', 'L3'],
+      ['mains__N', 'N']
+    ];
     rcds.forEach((rcd) => {
       if (rcd.kind === 'rcd_4p') {
         seeds.push(

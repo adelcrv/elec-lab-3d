@@ -1,6 +1,6 @@
 import { DIN_TOTAL_SLOTS, FIELD_RAIL_SLOTS, getWireRadiusMm } from './workshopTypes.js';
 import { BOARD_LAYOUT_CONSTANTS, getDeviceSpec } from './deviceRegistry.js';
-import { BOARD_LAYOUT } from './boardLayout.js';
+import { BOARD_LAYOUT, getDriviaStaticAABBs, getMainsSupplySpec } from './boardLayout.js';
 import { injectSemicircularHopOvers, stripHopOverArcs } from '../core-js/engine/wireHopOvers.js';
 
 export const BOARD_CENTER_Z = BOARD_LAYOUT_CONSTANTS.BOARD_CENTER_Z;
@@ -79,6 +79,21 @@ function wagoPortLocal(boxLx, boxLy, boxLz, rotDeg, portPx) {
     localPos: rotY90(jx, jy, jz),
     exitDir: [0, Math.round(outJy), Math.round(-outJx)]
   };
+}
+
+export function buildMainsSupplyTerminals(supplyMode = 'single_230v') {
+  const spec = getMainsSupplySpec(supplyMode);
+  return spec.feeds.map((f) => ({
+    id: f.sourceTermId,
+    componentId: 'mains_supply',
+    portKey: f.key,
+    label: f.labelAr,
+    roleHint: f.role,
+    isMainsSource: true,
+    localPos: [spec.blockPos[0] + f.dx, spec.entryY, spec.blockPos[2] + f.dz],
+    exitDir: [0, -1, 0],
+    isRear: false
+  }));
 }
 
 export function buildTerminalsForComponent(comp) {
@@ -351,18 +366,22 @@ function getHalfExtentsForKind(kind) {
   return getDeviceSpec(kind)?.halfExtents ?? { hx: 16, hy: 36, hz: 36, ox: 0 };
 }
 
-export function buildComponentAABBs(allComponents) {
-  return allComponents.map((comp) => {
+export function buildComponentAABBs(allComponents, includeDriviaCad = true) {
+  const compBoxes = allComponents.map((comp) => {
     const [cx, cy, cz] = getComponentWorldPos(comp, allComponents);
     const dims = getHalfExtentsForKind(comp.kind);
     return {
       compId: comp.id,
+      id: comp.id,
+      label: comp.label || comp.kind,
       kind: comp.kind,
       minX: cx + dims.ox - dims.hx, maxX: cx + dims.ox + dims.hx,
       minY: cy - dims.hy, maxY: cy + dims.hy,
       minZ: cz - dims.hz, maxZ: cz + dims.hz
     };
   });
+  if (!includeDriviaCad) return compBoxes;
+  return [...compBoxes, ...getDriviaStaticAABBs()];
 }
 
 export function allocateChannelLane(rangeStart, rangeEnd, role, channelOccupancy, lanePitch = LANE_PITCH, nestScore = null) {
@@ -654,7 +673,7 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
       : nextTrack(topToTop ? 'din_top' : 'din_bot') * TRACK_PITCH;
 
     const dinBotClearY = (() => {
-      const lowerDinBoxes = (obstacles ?? []).filter((b) => b.minY >= BOARD_LAYOUT.rails.dinZoneThresholdY - 5 && b.minX < 30);
+      const lowerDinBoxes = (obstacles ?? []).filter((b) => !b.id?.startsWith('drivia_') && b.minY >= BOARD_LAYOUT.rails.dinZoneThresholdY - 5 && b.minX < 30);
       const minY = lowerDinBoxes.length ? Math.min(...lowerDinBoxes.map((b) => b.minY)) : BOARD_LAYOUT.rails.dinRailY - 41.5;
       return Math.min(BOARD_LAYOUT.rails.dinDefaultBotClearY, minY - 12);
     })();

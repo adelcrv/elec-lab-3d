@@ -641,7 +641,11 @@ export function createWorkshopController({
 
     const selWire = engine.getWires().find((w) => w.id === selectedWireId) || null;
     const selTerm = selectedTerminalId ? engine.getTerminalById(selectedTerminalId) : null;
-    const pickComp = wirePickCompId ? engine.getComponents().find((c) => c.id === wirePickCompId) : null;
+    const pickComp = wirePickCompId
+      ? wirePickCompId === 'mains_supply'
+        ? { id: 'mains_supply', label: engine.getSupplyMode() === 'three_400v' ? 'مصدر التغذية 400V 3~' : 'مصدر التغذية 230V~' }
+        : engine.getComponents().find((c) => c.id === wirePickCompId) ?? null
+      : null;
 
     if (wsWireHint) {
       wsWireHint.textContent = pickComp
@@ -1864,11 +1868,34 @@ export function createWorkshopController({
         playSnapClip();
         renderWireBar();
         const comp = engine.getComponents().find((c) => c.id === hit.id);
+        const compLabel = hit.id === 'mains_supply'
+          ? (engine.getSupplyMode() === 'three_400v' ? 'مصدر التغذية 400V 3~' : 'مصدر التغذية 230V~')
+          : (comp?.label ?? 'القطعة');
         if (getDeviceCapabilities(hit.kind).isJBox && comp && !comp.lidOpen) {
           engine.toggleComponentControl(hit.id, false);
           rebuildVisuals();
         }
-        showToast(`اختر المربط المطلوب لـ (${comp?.label ?? 'القطعة'}) من الأسفل`, null, 2400);
+        showToast(`اختر المربط المطلوب لـ (${compLabel}) من الأسفل`, null, 2400);
+        return;
+      }
+      if (hit.id === 'mains_supply') {
+        playSnapClip();
+        showToast(
+          'مصدر التغذية الرئيسي: للتوصيل منه إلى أي قاطع أو قطعة اختر وضع [🔌 تسليك].',
+          [
+            {
+              label: '🔌 تفعيل التسليك',
+              variant: 'primary',
+              onClick: () => {
+                toastUntil = 0;
+                setToolMode('wire');
+                wirePickCompId = 'mains_supply';
+                renderWireBar();
+              }
+            }
+          ],
+          4500
+        );
         return;
       }
       selectedCompId = hit.id;

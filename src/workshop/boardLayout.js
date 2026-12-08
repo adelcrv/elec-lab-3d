@@ -142,26 +142,100 @@ export function createBoardLayoutProfile({
 export const BOARD_LAYOUT = createBoardLayoutProfile();
 
 /**
+ * Solid AABBs of fixed Drivia CAD panel outer side walls and protruding corner mounting lugs
+ * in rigRoot coordinates (drivia_box.glb scaled (1, 1, 1.24) at [X=-38.7, Y=driviaCenterY, Z=centerZ]).
+ * Keeps all 13 DIN slots (Z in [-107, +107]) unobstructed while strictly blocking side walls & top/bottom lugs.
+ */
+export function getDriviaStaticAABBs(layout = BOARD_LAYOUT) {
+  const topY = layout.rails.driviaCenterY + 252.9; // ~324
+  const botY = layout.rails.driviaCenterY + 0.9;   // ~72
+  const zC = layout.board.centerZ;                 // -10
+  return [
+    Object.freeze({
+      id: 'drivia_lug_top_left',
+      label: 'أذن التثبيت العلوية اليسرى للوحة التوزيع',
+      minX: -40.5,
+      maxX: 44.2,
+      minY: topY - 56,
+      maxY: topY,
+      minZ: zC + 122, // +112
+      maxZ: zC + 158  // +148
+    }),
+    Object.freeze({
+      id: 'drivia_lug_bot_left',
+      label: 'أذن التثبيت السفلية اليسرى للوحة التوزيع',
+      minX: -40.5,
+      maxX: 44.2,
+      minY: botY,
+      maxY: botY + 50,
+      minZ: zC + 122,
+      maxZ: zC + 158
+    }),
+    Object.freeze({
+      id: 'drivia_wall_left',
+      label: 'الجدار الجانبي الأيسر للوحة التوزيع',
+      minX: -40.5,
+      maxX: 44.2,
+      minY: botY,
+      maxY: topY,
+      minZ: zC + 142, // +132
+      maxZ: zC + 158  // +148
+    }),
+    Object.freeze({
+      id: 'drivia_lug_top_right',
+      label: 'أذن التثبيت العلوية اليمنى للوحة التوزيع',
+      minX: -40.5,
+      maxX: 44.2,
+      minY: topY - 56,
+      maxY: topY,
+      minZ: zC - 154, // -164
+      maxZ: zC - 118  // -128
+    }),
+    Object.freeze({
+      id: 'drivia_lug_bot_right',
+      label: 'أذن التثبيت السفلية اليمنى للوحة التوزيع',
+      minX: -40.5,
+      maxX: 44.2,
+      minY: botY,
+      maxY: botY + 50,
+      minZ: zC - 154,
+      maxZ: zC - 118
+    }),
+    Object.freeze({
+      id: 'drivia_wall_right',
+      label: 'الجدار الجانبي الأيمن للوحة التوزيع',
+      minX: -40.5,
+      maxX: 44.2,
+      minY: botY,
+      maxY: topY,
+      minZ: zC - 154, // -164
+      maxZ: zC - 138  // -148
+    })
+  ];
+}
+
+/**
  * Declarative Mains Supply Header & Incoming Feed Spec for 230V 1~ and 400V 3~ modes.
+ * Centered cleanly in the open central cutout Z in [-18, +68], clear of Drivia side wings (|Z|>=85).
  */
 export function getMainsSupplySpec(supplyMode = 'single_230v', layout = BOARD_LAYOUT) {
   const is3P = supplyMode === 'three_400v';
-  const blockPos = [14, layout.rails.earthRailY + 49, is3P ? 96 : 108];
+  const blockPos = [18, layout.rails.earthRailY + 49, is3P ? 26 : 44];
   const blockWidthZ = is3P ? 116 : 88;
   const entryY = blockPos[1] - 15;
 
   const feeds = is3P
     ? [
-        { key: 'N', portKey: 'N_IN', color: 'BLUE', hex: 0x2563eb, dz: 34, dx: 4, bendY: layout.rails.dinRailY + 76 },
-        { key: 'L1', portKey: 'L1_IN', color: 'RED', hex: 0xdc2626, dz: 14, dx: 4, bendY: layout.rails.dinRailY + 69 },
-        { key: 'L2', portKey: 'L2_IN', color: 'BROWN', hex: 0x78350f, dz: -4, dx: 4, bendY: layout.rails.dinRailY + 62 },
-        { key: 'L3', portKey: 'L3_IN', color: 'BLACK', hex: 0x1e293b, dz: -22, dx: 4, bendY: layout.rails.dinRailY + 55 },
-        { key: 'PE', portKey: 'PE_1', isEarth: true, color: 'GREEN_YELLOW', hex: 0x16a34a, dz: -42, dx: -10, bendY: layout.rails.dinRailY + 66 }
+        { key: 'N', sourceTermId: 'mains__N', portKey: 'N_IN', labelAr: 'المحايد الرئيسي N', color: 'BLUE', role: 'N', hex: 0x2563eb, dz: 38, dx: 10, bendY: layout.rails.dinRailY + 76 },
+        { key: 'L1', sourceTermId: 'mains__L1', portKey: 'L1_IN', labelAr: 'الطور الرئيسي L1', color: 'RED', role: 'L', hex: 0xdc2626, dz: 18, dx: 10, bendY: layout.rails.dinRailY + 69 },
+        { key: 'L2', sourceTermId: 'mains__L2', portKey: 'L2_IN', labelAr: 'الطور الرئيسي L2', color: 'BROWN', role: 'L', hex: 0x78350f, dz: 0, dx: 10, bendY: layout.rails.dinRailY + 62 },
+        { key: 'L3', sourceTermId: 'mains__L3', portKey: 'L3_IN', labelAr: 'الطور الرئيسي L3', color: 'BLACK', role: 'L', hex: 0x1e293b, dz: -18, dx: 10, bendY: layout.rails.dinRailY + 55 },
+        { key: 'PE', sourceTermId: 'mains__PE', portKey: 'PE_1', labelAr: 'الأرضي الرئيسي PE', isEarth: true, color: 'GREEN_YELLOW', role: 'PE', hex: 0x16a34a, dz: -38, dx: -10, bendY: layout.rails.dinRailY + 66 }
       ]
     : [
-        { key: 'N', portKey: 'N_IN', color: 'BLUE', hex: 0x2563eb, dz: 19, dx: 4, bendY: layout.rails.dinRailY + 70 },
-        { key: 'L', portKey: 'L_IN', color: 'RED', hex: 0xdc2626, dz: 1, dx: 4, bendY: layout.rails.dinRailY + 63 },
-        { key: 'PE', portKey: 'PE_1', isEarth: true, color: 'GREEN_YELLOW', hex: 0x16a34a, dz: -22, dx: -10, bendY: layout.rails.dinRailY + 66 }
+        { key: 'N', sourceTermId: 'mains__N', portKey: 'N_IN', labelAr: 'المحايد الرئيسي N', color: 'BLUE', role: 'N', hex: 0x2563eb, dz: 22, dx: 10, bendY: layout.rails.dinRailY + 70 },
+        { key: 'L', sourceTermId: 'mains__L', portKey: 'L_IN', labelAr: 'الطور الرئيسي L', color: 'RED', role: 'L', hex: 0xdc2626, dz: 2, dx: 10, bendY: layout.rails.dinRailY + 63 },
+        { key: 'PE', sourceTermId: 'mains__PE', portKey: 'PE_1', labelAr: 'الأرضي الرئيسي PE', isEarth: true, color: 'GREEN_YELLOW', role: 'PE', hex: 0x16a34a, dz: -22, dx: -10, bendY: layout.rails.dinRailY + 66 }
       ];
 
   return {

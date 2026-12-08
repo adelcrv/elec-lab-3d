@@ -8,6 +8,9 @@
 import { getDeviceCapabilities, getDeviceKindsByCapability, getDeviceSpec } from './deviceRegistry.js';
 import { getActiveStandard } from '../standards/electricalStandards.js';
 import { t } from '../i18n/translations.js';
+import { detectWireObstacleCollisions } from '../core-js/engine/pointTracer.js';
+import { stripHopOverArcs } from '../core-js/engine/wireHopOvers.js';
+import { buildComponentAABBs } from './workshopRouter.js';
 
 function buildTopologyAdjacency(components, wires, getInternalBridgesForComponent) {
   const adj = new Map();
@@ -79,6 +82,7 @@ export function buildComplianceGraph(state) {
     wires,
     terminalsById,
     compById,
+    adj,
     phaseLabels,
     snap,
     rmsCurrents,
@@ -440,6 +444,102 @@ export const COMPLIANCE_RULES = [
             messageAr: t('compliance.missing_switch_msg'),
             fixAr: t('compliance.missing_switch_fix')
           });
+        }
+      }
+      return issues;
+    }
+  },
+  {
+    id: 'wire_obstacle_penetration',
+    severity: 'non_conforme',
+    check(graph) {
+      const solidObstacles = buildComponentAABBs(graph.components, true);
+      const tracks = (graph.wires || [])
+        .map((w) => {
+          const pts = stripHopOverArcs(w.manualWaypoints || w.waypoints || w.orthoWaypoints || []);
+          const fT = graph.terminalsById.get(w.fromTerminalId);
+          const tT = graph.terminalsById.get(w.toTerminalId);
+          const ignoreIds = [fT?.componentId, tT?.componentId].filter(Boolean);
+          return {
+            id: w.id,
+            wireTag: w.id,
+            ignoreObstacleIds: ignoreIds,
+            samples: pts.map((p) => ({ x: p[0], y: p[1], z: p[2] }))
+          };
+        })
+        .filter((tr) => tr.samples.length >= 2);
+
+      const hits = detectWireObstacleCollisions(tracks, solidObstacles, {
+        endpointExemptSegments: 2,
+        marginMm: -0.25
+      });
+
+      const issues = [];
+      const seenWireObs = new Set();
+      for (const hit of hits) {
+        const key = `${hit.trackId}|${hit.obstacleId}`;
+        if (seenWireObs.has(key)) continue;
+        seenWireObs.add(key);
+        issues.push({
+          id: `obs_${hit.trackId}_${hit.obstacleId}`,
+          ruleId: 'wire_obstacle_penetration',
+          severity: 'non_conforme',
+          wireIds: [hit.trackId],
+          termIds: [],
+          messageAr: t('compliance.obstacle_penetration_msg', {
+            obstacle: hit.obstacleLabel,
+            x: hit.point.x,
+            y: hit.point.y,
+            z: hit.point.z
+          }),
+          fixAr: t('compliance.obstacle_penetration_fix')
+        });
+      }
+      return issues;
+    }
+  },
+  {
+    id: 'unprotected_direct_mains',
+    severity: 'error',
+    check(graph) {
+      const issues = [];
+      const mainsLiveIds = ['mains__L', 'mains__L1', 'mains__L2', 'mains__L3'];
+      const activeStd = getActiveStandard();
+      const stdLabel = activeStd.displayName || activeStd.code;
+
+      for (const mId of mainsLiveIds) {
+        if (!graph.adj?.has(mId)) continue;
+        const visited = new Set([mId]);
+        const queue = [{ termId: mId, parentWireId: null }];
+        while (queue.length > 0) {
+          const { termId } = queue.shift();
+          const tMeta = graph.terminalsById.get(termId);
+          const comp = tMeta ? graph.compById.get(tMeta.componentId) : null;
+          if (comp && BREAKER_SOURCE_KINDS.has(comp.kind)) {
+            continue; // Protected cleanly behind breaker / RCD
+          }
+          if (comp) {
+            const caps = getDeviceCapabilities(comp.kind);
+            if (caps.isLightLoad || caps.requiresEarth || caps.isMotorLoad || caps.isBell) {
+              const badWires = (graph.wiresOnTerm(mId) || []).map((w) => w.id);
+              issues.push({
+                id: `unprot_${mId}_${comp.id}`,
+                ruleId: 'unprotected_direct_mains',
+                severity: 'error',
+                wireIds: badWires,
+                termIds: [mId, termId],
+                messageAr: t('compliance.unprotected_mains_msg', { term: tMeta.label || mId, std: stdLabel }),
+                fixAr: t('compliance.unprotected_mains_fix')
+              });
+              break;
+            }
+          }
+          for (const edge of graph.adj.get(termId) ?? []) {
+            if (!visited.has(edge.to)) {
+              visited.add(edge.to);
+              queue.push({ termId: edge.to, parentWireId: edge.wireId });
+            }
+          }
         }
       }
       return issues;

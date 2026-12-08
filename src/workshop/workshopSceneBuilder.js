@@ -188,20 +188,27 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const supplyLedGeo = trackGeo(new THREE.SphereGeometry(2.3, 10, 8));
   const supplyGlandGeo = trackGeo(new THREE.CylinderGeometry(3.2, 3.6, 6, 12));
   let builtSupplyMode = null;
+  let mainsHeaderGeos = [];
+  let mainsHeaderMats = [];
+  let mainsHitMesh = null;
 
   function ensureMainsSupplyHeader(supplyMode) {
     if (builtSupplyMode === supplyMode) return;
     builtSupplyMode = supplyMode;
     while (mainsSupplyGroup.children.length > 0) {
-      const ch = mainsSupplyGroup.children[0];
-      mainsSupplyGroup.remove(ch);
-      if (ch.material?.map) ch.material.map.dispose();
+      mainsSupplyGroup.remove(mainsSupplyGroup.children[0]);
     }
+    while (mainsHeaderGeos.length > 0) mainsHeaderGeos.pop().dispose();
+    while (mainsHeaderMats.length > 0) mainsHeaderMats.pop().dispose();
+
     const spec = getMainsSupplySpec(supplyMode);
     mainsSupplyGroup.position.set(...spec.blockPos);
     const [bx, by, bz] = spec.blockSize;
-    const supplyBody = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(bx, by, bz)), supplyBoxMat);
-    const supplyTrim = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(bx + 1.2, 4, bz + 1.2)), supplyTrimMat);
+    const bodyGeo = new THREE.BoxGeometry(bx, by, bz);
+    const trimGeo = new THREE.BoxGeometry(bx + 1.2, 4, bz + 1.2);
+    mainsHeaderGeos.push(bodyGeo, trimGeo);
+    const supplyBody = new THREE.Mesh(bodyGeo, supplyBoxMat);
+    const supplyTrim = new THREE.Mesh(trimGeo, supplyTrimMat);
     supplyTrim.position.y = 11.5;
     const supplyLed = new THREE.Mesh(supplyLedGeo, supplyLedMat);
     supplyLed.position.set(17.5, 4, bz * 0.5 - 9);
@@ -224,20 +231,28 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     ctx.font = 'bold 17px monospace';
     ctx.fillText(spec.subtitleAr, 140, 58);
     const tex = new THREE.CanvasTexture(c);
-    const plateMat = trackDynMat(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
-    const plate = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(bz - 10, 22)), plateMat);
+    const plateMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+    const plateGeo = new THREE.PlaneGeometry(bz - 10, 22);
+    mainsHeaderGeos.push(plateGeo);
+    mainsHeaderMats.push(tex, plateMat);
+    const plate = new THREE.Mesh(plateGeo, plateMat);
     plate.rotation.y = Math.PI / 2;
     plate.position.set(17.3, -1, -3);
     mainsSupplyGroup.add(plate);
 
     spec.feeds.forEach((gl) => {
-      const gland = new THREE.Mesh(
-        supplyGlandGeo,
-        trackDynMat(new THREE.MeshStandardMaterial({ color: gl.hex, roughness: 0.35 }))
-      );
+      const gMat = new THREE.MeshStandardMaterial({ color: gl.hex, roughness: 0.35 });
+      mainsHeaderMats.push(gMat);
+      const gland = new THREE.Mesh(supplyGlandGeo, gMat);
       gland.position.set(gl.dx, -15, gl.dz);
       mainsSupplyGroup.add(gland);
     });
+
+    const hitGeo = new THREE.BoxGeometry(bx + 8, by + 10, bz + 8);
+    mainsHeaderGeos.push(hitGeo);
+    mainsHitMesh = new THREE.Mesh(hitGeo, matSys.hitMat);
+    mainsHitMesh.userData.workshopComp = { id: 'mains_supply', kind: 'mains_supply' };
+    mainsSupplyGroup.add(mainsHitMesh);
   }
   rigRoot.add(mainsSupplyGroup);
 
@@ -1511,24 +1526,33 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       screwHits.push(tHit);
     }
 
-    // Incoming Mains Supply feed cables (dynamically routed for 230V 1~ and 400V 3~)
+    // Incoming Mains Supply feed cables (dynamically routed for 230V 1~ and 400V 3~ when not explicitly manually wired)
     const supplyMode = engine.getSupplyMode();
     ensureMainsSupplyHeader(supplyMode);
+    if (mainsHitMesh) componentHits.push(mainsHitMesh);
     const mainsSpec = getMainsSupplySpec(supplyMode);
     const mainRcd = comps.find((c) => getDeviceCapabilities(c.kind).isRcd);
     const mainPe = comps.find((c) => getDeviceCapabilities(c.kind).isEarthBar);
 
     for (const feed of mainsSpec.feeds) {
+      const hasManualFromGland = wires.some(
+        (w) => w.fromTerminalId === feed.sourceTermId || w.toTerminalId === feed.sourceTermId
+      );
+      if (hasManualFromGland) continue;
       const targetComp = feed.isEarth ? mainPe : mainRcd;
       if (!targetComp) continue;
       const targetTerm = terminals.find((t) => t.componentId === targetComp.id && t.portKey === feed.portKey);
       if (!targetTerm) continue;
+      const hasManualToTarget = wires.some(
+        (w) => w.fromTerminalId === targetTerm.id || w.toTerminalId === targetTerm.id
+      );
+      if (hasManualToTarget) continue;
       const wp = engine.getTerminalWorldPos(targetTerm);
       const startX = mainsSpec.blockPos[0] + feed.dx;
       const startZ = mainsSpec.blockPos[2] + feed.dz;
       const pathPts = feed.isEarth
         ? [[startX, mainsSpec.entryY, startZ], [wp[0], mainsSpec.entryY, startZ], [wp[0], feed.bendY, startZ], [wp[0], feed.bendY, wp[2]], wp]
-        : [[startX, mainsSpec.entryY, startZ], [startX, feed.bendY, startZ], [wp[0], feed.bendY, wp[2]], wp];
+        : [[startX, mainsSpec.entryY, startZ], [startX, feed.bendY, startZ], [startX, feed.bendY, wp[2]], [wp[0], feed.bendY, wp[2]], wp];
       addChamferedOrthoWire(pathPts, feed.hex, feed.color, 1.65, null, false, false, null);
     }
 

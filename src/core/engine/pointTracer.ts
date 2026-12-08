@@ -49,6 +49,38 @@ export interface PointTraceResult {
   >;
 }
 
+export interface SolidObstacleAABB {
+  id: string;
+  label?: string;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface WireObstacleTrackInput {
+  id: string;
+  wireTag?: string;
+  radiusMm?: number;
+  ignoreObstacleIds?: string[];
+  samples: Vec3[];
+}
+
+export interface WireObstacleCollision {
+  trackId: string;
+  wireTag: string;
+  obstacleId: string;
+  obstacleLabel: string;
+  point: Vec3;
+}
+
+export interface WireObstacleOptions {
+  endpointExemptSegments?: number;
+  marginMm?: number;
+}
+
 const DEFAULT_WIRE_RADIUS_MM = 1.25;
 
 function distSq(a: Vec3, b: Vec3): number {
@@ -322,4 +354,105 @@ export function tracePointFlowAndFaults(
   }
 
   return { collisions, penetrations, spatialShorts, tracedFlows };
+}
+
+/**
+ * Exact 3D slab test between segment [a0, a1] and inflated AABB box.
+ * Returns midpoint of overlap interval when intersecting, or null if clear.
+ */
+export function segmentIntersectsAABB(
+  a0: Vec3,
+  a1: Vec3,
+  box: SolidObstacleAABB,
+  inflateMm = 0
+): Vec3 | null {
+  const minX = box.minX - inflateMm;
+  const maxX = box.maxX + inflateMm;
+  const minY = box.minY - inflateMm;
+  const maxY = box.maxY + inflateMm;
+  const minZ = box.minZ - inflateMm;
+  const maxZ = box.maxZ + inflateMm;
+
+  let tMin = 0;
+  let tMax = 1;
+  const axes: Array<['x' | 'y' | 'z', number, number]> = [
+    ['x', minX, maxX],
+    ['y', minY, maxY],
+    ['z', minZ, maxZ]
+  ];
+
+  for (const [k, bMin, bMax] of axes) {
+    const p0 = a0[k];
+    const d = a1[k] - p0;
+    if (Math.abs(d) < 1e-8) {
+      if (p0 < bMin || p0 > bMax) return null;
+    } else {
+      let t1 = (bMin - p0) / d;
+      let t2 = (bMax - p0) / d;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      tMin = Math.max(tMin, t1);
+      tMax = Math.min(tMax, t2);
+      if (tMin > tMax) return null;
+    }
+  }
+
+  const tm = 0.5 * (tMin + tMax);
+  return {
+    x: Math.round((a0.x + (a1.x - a0.x) * tm) * 100) / 100,
+    y: Math.round((a0.y + (a1.y - a0.y) * tm) * 100) / 100,
+    z: Math.round((a0.z + (a1.z - a0.z) * tm) * 100) / 100
+  };
+}
+
+/**
+ * Detects physical penetration of 3D wire tracks through solid panel enclosures,
+ * Drivia CAD brackets, or unrelated component bodies.
+ */
+export function detectWireObstacleCollisions(
+  tracks: WireObstacleTrackInput[],
+  obstacles: SolidObstacleAABB[],
+  options: WireObstacleOptions = {}
+): WireObstacleCollision[] {
+  const exemptSegs = options.endpointExemptSegments ?? 1;
+  const extraMargin = options.marginMm ?? 0;
+  const results: WireObstacleCollision[] = [];
+
+  for (const track of tracks || []) {
+    const pts = track.samples || [];
+    if (pts.length < 2) continue;
+    const ignore = new Set(track.ignoreObstacleIds || []);
+    const inflate = Math.max(0, (track.radiusMm ?? DEFAULT_WIRE_RADIUS_MM) * 0.5 + extraMargin);
+    const totalSegs = pts.length - 1;
+
+    for (const obs of obstacles || []) {
+      if (ignore.has(obs.id)) continue;
+      let hitPt: Vec3 | null = null;
+      for (let i = 0; i < totalSegs; i++) {
+        // Allow terminal entry/exit stub segments into endpoint housings if applicable,
+        // while still checking full path against external architectural structures (e.g. Drivia CAD).
+        const isTerminalStub = i < exemptSegs || i >= totalSegs - exemptSegs;
+        if (isTerminalStub && !obs.id.startsWith('drivia_')) continue;
+        const pt = segmentIntersectsAABB(pts[i], pts[i + 1], obs, inflate);
+        if (pt) {
+          hitPt = pt;
+          break;
+        }
+      }
+      if (hitPt) {
+        results.push({
+          trackId: track.id,
+          wireTag: track.wireTag ?? track.id,
+          obstacleId: obs.id,
+          obstacleLabel: obs.label ?? obs.id,
+          point: hitPt
+        });
+      }
+    }
+  }
+
+  return results;
 }

@@ -23,6 +23,10 @@ export const TRANSLATIONS = Object.freeze({
     'compliance.missing_jbox_fix': 'مرّر تغذية الحمل وراجعه عبر علبة تفرع (موصلات Wago) للالتزام بتوصيلات {std}.',
     'compliance.missing_switch_msg': 'ممارسة مهنية مقترحة: يفضّل التحكم بالحمل عبر قاطعة أو تيليريبتور/كونتاكتور بدل التغذية المباشرة.',
     'compliance.missing_switch_fix': 'أدرج قاطعة أو مرحّل تحكم على خط الطور لتسهيل التشغيل والالتزام بالتحكم المحلي.',
+    'compliance.obstacle_penetration_msg': 'اختراق فيزيائي: السلك يمر داخل {obstacle} عند (X={x}, Y={y}, Z={z})',
+    'compliance.obstacle_penetration_fix': 'اسحب مقطع السلك بعيداً أو مرّره أمام أذن اللوحة وجدارها باستخدام التوجيه اليدوي.',
+    'compliance.unprotected_mains_msg': 'خطر! تغذية مباشرة من المصدر الرئيسي ({term}) دون قاطع حماية ({std})',
+    'compliance.unprotected_mains_fix': 'مرّر التغذية الرئيسية أولاً عبر قاطع تفاضلي 30mA أو قاطع فرعي مناسب قبل الأحمال.',
     'tp.incomplete': '⏳ التركيب غير مكتمل ({done}/{total} نقاط موصولة)',
     'tp.non_conforme': '⚠️ ملاحظة مطابقة {std} ({count})',
     'tp.passed': '✅ أحسنت! {code} مكتمل ومطابق لـ {std}'
@@ -48,6 +52,10 @@ export const TRANSLATIONS = Object.freeze({
     'compliance.missing_jbox_fix': 'Faites transiter la phase et le retour par une boîte de dérivation (Wago).',
     'compliance.missing_switch_msg': 'Bonne pratique : commandez le récepteur via un interrupteur ou télérupteur/contacteur.',
     'compliance.missing_switch_fix': 'Insérez un organe de commande sur la phase.',
+    'compliance.obstacle_penetration_msg': 'Collision physique : un conducteur traverse {obstacle} à (X={x}, Y={y}, Z={z})',
+    'compliance.obstacle_penetration_fix': 'Déplacez le segment du fil pour contourner le coffret et ses pattes de fixation.',
+    'compliance.unprotected_mains_msg': 'Danger ! Départ direct depuis l’alimentation générale ({term}) sans disjoncteur ({std})',
+    'compliance.unprotected_mains_fix': 'Passez impérativement par un différentiel 30mA et un disjoncteur divisionnaire.',
     'tp.incomplete': '⏳ Câblage incomplet ({done}/{total} bornes reliées)',
     'tp.non_conforme': '⚠️ Non-conformité {std} ({count})',
     'tp.passed': '✅ Bravo ! {code} complet et conforme {std}'
