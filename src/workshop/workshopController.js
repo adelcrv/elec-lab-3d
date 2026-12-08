@@ -10,6 +10,7 @@ import {
   WIRE_DIAMETER_OPTIONS,
   WORKSHOP_CATALOG
 } from './workshopTypes.js';
+import { getDeviceCapabilities } from './deviceRegistry.js';
 import {
   playBlocked,
   playBreakerFlip,
@@ -552,10 +553,11 @@ export function createWorkshopController({
     }
     wsSelectedBar.style.display = 'flex';
     if (wsSelectedTitle) wsSelectedTitle.textContent = comp.label;
-    const hasRating = comp.kind === 'mcb_1pn' || comp.kind === 'mcb_3p' || comp.kind === 'thermal_relay_lrd' || comp.kind === 'aux_delay_on' || comp.kind === 'minuterie';
+    const caps = getDeviceCapabilities(comp.kind);
+    const hasRating = Boolean(caps.supportsRating || caps.supportsDelay);
     if (wsRatingBtn) {
       wsRatingBtn.style.display = hasRating ? 'inline-flex' : 'none';
-      wsRatingBtn.textContent = (comp.kind === 'aux_delay_on' || comp.kind === 'minuterie') ? `⏱ الزمن (${comp.delaySec}s)` : `العيار (${comp.ratingA}A)`;
+      wsRatingBtn.textContent = caps.supportsDelay ? `⏱ الزمن (${comp.delaySec}s)` : `العيار (${comp.ratingA}A)`;
     }
     if (wsMoveBtn) {
       const isMoving = movingCompId === comp.id;
@@ -599,9 +601,12 @@ export function createWorkshopController({
         wireRole = 'L';
       }
       const pickedComp = engine.getComponents().find((c) => c.id === term.componentId);
-      if (pickedComp?.kind === 'socket_2pt' || (pickedComp?.kind === 'mcb_1pn' && (pickedComp.ratingA ?? 16) >= 16) || rh === 'PE') {
+      const pickedCaps = getDeviceCapabilities(pickedComp?.kind);
+      if (pickedCaps.defaultWireMm2) {
+        wireDiameter = pickedCaps.defaultWireMm2;
+      } else if ((pickedCaps.isBreaker && !pickedCaps.isRcd && (pickedComp?.ratingA ?? 16) >= 16) || rh === 'PE') {
         wireDiameter = 2.5;
-      } else if (pickedComp && !pickedComp.kind.startsWith('rcd_') && !pickedComp.kind.startsWith('jbox_')) {
+      } else if (pickedComp && !pickedCaps.isRcd && !pickedCaps.isJBox) {
         wireDiameter = 1.5;
       }
       wirePickCompId = null;
@@ -1132,7 +1137,7 @@ export function createWorkshopController({
     wsRatingBtn.addEventListener('click', () => {
       const comp = engine.getComponents().find((c) => c.id === selectedCompId);
       if (!comp) return;
-      if (comp.kind === 'aux_delay_on' || comp.kind === 'minuterie') {
+      if (comp && getDeviceCapabilities(comp.kind).supportsDelay) {
         const opts = getCatalogItem(comp.kind)?.delayOptions ?? [3, 5, 10, 15];
         const nextDelay = opts[(opts.indexOf(comp.delaySec) + 1) % opts.length];
         engine.setComponentDelay(comp.id, nextDelay);
@@ -1868,7 +1873,7 @@ export function createWorkshopController({
         playSnapClip();
         renderWireBar();
         const comp = engine.getComponents().find((c) => c.id === hit.id);
-        if (hit.kind?.startsWith('jbox') && comp && !comp.lidOpen) {
+        if (getDeviceCapabilities(hit.kind).isJBox && comp && !comp.lidOpen) {
           engine.toggleComponentControl(hit.id, false);
           rebuildVisuals();
         }
@@ -1878,14 +1883,14 @@ export function createWorkshopController({
       selectedCompId = hit.id;
       renderSelectedCompBar();
       if (toolMode === 'interact') {
-        const msg = hit.secondary && (hit.kind === 'rcd_main' || hit.kind === 'rcd_4p')
+        const hitCaps = getDeviceCapabilities(hit.kind);
+        const msg = hit.secondary && hitCaps.isRcd
           ? engine.toggleRcdTest(hit.id)
           : engine.toggleComponentControl(hit.id, hit.secondary);
         if (msg) {
-          const isBreaker = hit.kind?.startsWith('rcd') || hit.kind?.startsWith('mcb') || hit.kind === 'emergency_stop';
-          if (isBreaker) playBreakerFlip();
+          if (hitCaps.isBreakerSound) playBreakerFlip();
           else playSnapClip();
-          if (hit.kind === 'socket_2pt' || hit.kind?.startsWith('jbox')) rebuildVisuals();
+          if (hitCaps.supportsPlugLoad || hitCaps.isJBox) rebuildVisuals();
           showToast(msg);
           markRenderDirty(650);
         } else {

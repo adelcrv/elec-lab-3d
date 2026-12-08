@@ -4,7 +4,7 @@
   "description": "Interactive 3D NF C 15-100 Architectural Electrical Engineering Simulator ready for Android Capacitor WebView",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/simulation.test.ts",
+    "test": "node --test tests/simulation.test.ts tests/workshop.test.ts",
     "build:core": "node scripts/build-core-js.mjs",
     "build:parallel": "node parallel-app/build.js"
   }

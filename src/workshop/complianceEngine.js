@@ -5,6 +5,8 @@
  * for 3D highlighting (`wireIds`, `termIds`) and UI alerts (`error`, `non_conforme`, `suggestion`).
  */
 
+import { getDeviceCapabilities, getDeviceKindsByCapability, getDeviceSpec } from './deviceRegistry.js';
+
 function buildTopologyAdjacency(components, wires, getInternalBridgesForComponent) {
   const adj = new Map();
   const addEdge = (from, to, edgeMeta) => {
@@ -20,21 +22,12 @@ function buildTopologyAdjacency(components, wires, getInternalBridgesForComponen
   }
 
   for (const comp of components) {
-    // Structural internal paths (closed or open controls/breakers both belong to physical wiring path)
-    if (comp.kind === 'mcb_1pn') {
-      addEdge(`${comp.id}__L_IN`, `${comp.id}__L_OUT`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
-      addEdge(`${comp.id}__N_IN`, `${comp.id}__N_OUT`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
-    } else if (comp.kind === 'mcb_3p') {
-      ['L1', 'L2', 'L3'].forEach((ph) => {
-        addEdge(`${comp.id}__${ph}_IN`, `${comp.id}__${ph}_OUT`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
-      });
-    } else if (comp.kind === 'rcd_main') {
-      addEdge(`${comp.id}__L_IN`, `${comp.id}__L_OUT`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
-      addEdge(`${comp.id}__N_IN`, `${comp.id}__N_OUT`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
-    } else if (comp.kind === 'rcd_4p') {
-      ['L1', 'L2', 'L3', 'N'].forEach((ph) => {
-        addEdge(`${comp.id}__${ph}_IN`, `${comp.id}__${ph}_OUT`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
-      });
+    // Structural internal paths derived from central Device Registry
+    const structuralPaths = getDeviceSpec(comp.kind)?.structuralPaths;
+    if (Array.isArray(structuralPaths)) {
+      for (const [inPort, outPort] of structuralPaths) {
+        addEdge(`${comp.id}__${inPort}`, `${comp.id}__${outPort}`, { kind: 'internal', compId: comp.id, compKind: comp.kind });
+      }
     }
 
     const bridges = getInternalBridgesForComponent ? getInternalBridgesForComponent(comp) : [];
@@ -48,22 +41,8 @@ function buildTopologyAdjacency(components, wires, getInternalBridgesForComponen
   return adj;
 }
 
-const CONTROL_DEVICE_KINDS = new Set([
-  'switch_simple',
-  'switch_double',
-  'switch_va_et_vient',
-  'pushbutton_no',
-  'pushbutton_nc',
-  'emergency_stop',
-  'telerupteur',
-  'minuterie',
-  'contactor_3p',
-  'aux_1no_1nc',
-  'aux_2no',
-  'aux_delay_on'
-]);
-
-const BREAKER_SOURCE_KINDS = new Set(['rcd_main', 'rcd_4p', 'mcb_1pn', 'mcb_3p']);
+const CONTROL_DEVICE_KINDS = new Set(getDeviceKindsByCapability('isControlDevice'));
+const BREAKER_SOURCE_KINDS = new Set(getDeviceKindsByCapability('isBreaker'));
 
 export function buildComplianceGraph(state) {
   const {
@@ -284,14 +263,14 @@ export const COMPLIANCE_RULES = [
         Math.abs(graph.rmsCurrents.br_mains_ph2 ?? 0),
         Math.abs(graph.rmsCurrents.br_mains_ph3 ?? 0)
       );
-      const rcdList = graph.components.filter((c) => c.kind === 'rcd_main' || c.kind === 'rcd_4p');
+      const rcdList = graph.components.filter((c) => getDeviceCapabilities(c.kind).isRcd);
       if (rcdList.length === 0) return [];
       const maxRcdA = Math.max(...rcdList.map((r) => r.ratingA || 40));
       if (mainsI <= maxRcdA) return [];
       const termIds = rcdList.flatMap((r) =>
-        r.kind === 'rcd_4p'
-          ? [`${r.id}__L1_OUT`, `${r.id}__L2_OUT`, `${r.id}__L3_OUT`]
-          : [`${r.id}__L_OUT`]
+        (getDeviceSpec(r.kind)?.structuralPaths ?? [['L_IN', 'L_OUT']])
+          .filter(([inP]) => inP.startsWith('L'))
+          .map(([, outP]) => `${r.id}__${outP}`)
       );
       const wireIds = termIds.flatMap((t) => graph.wiresOnTerm(t).map((w) => w.id));
       return [
@@ -366,15 +345,15 @@ export const COMPLIANCE_RULES = [
     severity: 'non_conforme',
     check(graph) {
       const issues = [];
-      for (const lamp of graph.devicesOfType('lamp_e27')) {
-        const lampL = `${lamp.id}__L`;
+      for (const dev of getDeviceKindsByCapability('requiresJBoxSplice').flatMap((k) => graph.devicesOfType(k))) {
+        const lampL = `${dev.id}__L`;
         if (!graph.hasWire(lampL)) continue;
         const upstreamPath = graph.traceUpstream(lampL, { maxHops: 8 });
         if (!upstreamPath.reachedBreakerOrSupply) continue;
-        const passedThroughJBox = upstreamPath.some((n) => n.deviceType?.startsWith('jbox_'));
+        const passedThroughJBox = upstreamPath.some((n) => getDeviceCapabilities(n.deviceType).isJBox);
         if (!passedThroughJBox) {
           issues.push({
-            id: `missing_jbox_splice_${lamp.id}`,
+            id: `missing_jbox_splice_${dev.id}`,
             ruleId: 'missing_jbox_splice',
             severity: 'non_conforme',
             wireIds: upstreamPath.wireIds,
@@ -392,17 +371,17 @@ export const COMPLIANCE_RULES = [
     severity: 'non_conforme',
     check(graph) {
       const issues = [];
-      for (const sock of graph.devicesOfType('socket_2pt')) {
-        const lId = `${sock.id}__L`;
-        const peId = `${sock.id}__PE`;
+      for (const dev of getDeviceKindsByCapability('requiresEarth').flatMap((k) => graph.devicesOfType(k))) {
+        const lId = `${dev.id}__L`;
+        const peId = `${dev.id}__PE`;
         if (graph.hasWire(lId) && !graph.hasWire(peId)) {
           issues.push({
-            id: `no_pe_${sock.id}`,
+            id: `no_pe_${dev.id}`,
             ruleId: 'missing_earth_pe',
             severity: 'non_conforme',
             wireIds: [],
             termIds: [peId],
-            messageAr: `المأخذ (${sock.label || sock.id}) غير موصول بالأرضي PE — مخالف لـ NF C 15-100`,
+            messageAr: `المأخذ (${dev.label || dev.id}) غير موصول بالأرضي PE — مخالف لـ NF C 15-100`,
             fixAr: 'اربط مربط الأرضي للمأخذ بموزع الأرضي (الأخضر/الأصفر) عبر علبة التفرع أو مباشرة.'
           });
         }
@@ -437,7 +416,7 @@ export const COMPLIANCE_RULES = [
     severity: 'suggestion',
     check(graph) {
       const issues = [];
-      for (const lamp of graph.devicesOfType('lamp_e27')) {
+      for (const lamp of getDeviceKindsByCapability('requiresLocalSwitch').flatMap((k) => graph.devicesOfType(k))) {
         const lampL = `${lamp.id}__L`;
         if (!graph.hasWire(lampL)) continue;
         const upstreamPath = graph.traceUpstream(lampL, { maxHops: 8 });

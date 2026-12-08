@@ -1485,7 +1485,7 @@ export async function startApp() {
           <span class="lesson-main">
             <span class="lesson-num">${String(sec.id).padStart(2, '0')}</span>
             <span class="lesson-text">
-              <span class="lesson-title">${sec.code} — ${sec.title}</span>
+              <span class="lesson-title">${sec.tpCode || sec.code || ''} — ${sec.title}</span>
               <span class="lesson-sub">${sec.sub}</span>
             </span>
           </span>

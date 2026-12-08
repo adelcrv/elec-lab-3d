@@ -1,40 +1,18 @@
-import { DIN_TOTAL_SLOTS, FIELD_RAIL_SLOTS } from './workshopTypes.js';
+import { DIN_TOTAL_SLOTS, FIELD_RAIL_SLOTS, getWireRadiusMm } from './workshopTypes.js';
+import { BOARD_LAYOUT_CONSTANTS, getDeviceSpec } from './deviceRegistry.js';
 import { injectSemicircularHopOvers, stripHopOverArcs } from '../core-js/engine/wireHopOvers.js';
 
-export const BOARD_CENTER_Z = -8;
-export const DIN_SLOT_PITCH_MM = 18;
-export const DIN_RAIL_X = 43;
-export const DIN_RAIL_Y = 198;
+export const BOARD_CENTER_Z = BOARD_LAYOUT_CONSTANTS.BOARD_CENTER_Z;
+export const DIN_SLOT_PITCH_MM = BOARD_LAYOUT_CONSTANTS.DIN_SLOT_PITCH_MM;
+export const DIN_RAIL_X = BOARD_LAYOUT_CONSTANTS.DIN_RAIL_X;
+export const DIN_RAIL_Y = BOARD_LAYOUT_CONSTANTS.DIN_RAIL_Y;
 
-export const FIELD_SLOT_PITCH_MM = 88;
-export const FIELD_RAIL_1_Y = -8;
-export const FIELD_RAIL_2_Y = -174;
+export const FIELD_SLOT_PITCH_MM = BOARD_LAYOUT_CONSTANTS.FIELD_SLOT_PITCH_MM;
+export const FIELD_RAIL_1_Y = BOARD_LAYOUT_CONSTANTS.FIELD_RAIL_1_Y;
+export const FIELD_RAIL_2_Y = BOARD_LAYOUT_CONSTANTS.FIELD_RAIL_2_Y;
 
 export function getMountXForKind(kind) {
-  switch (kind) {
-    case 'jbox_small':
-    case 'jbox_medium':
-    case 'jbox_large':
-      return -4;
-    case 'switch_simple':
-    case 'switch_double':
-    case 'switch_va_et_vient':
-      return 17.8;
-    case 'lamp_e27':
-      return 12;
-    case 'motor_3p':
-      return 2;
-    case 'pushbutton_no':
-    case 'pushbutton_nc':
-    case 'emergency_stop':
-    case 'pilot_green':
-    case 'pilot_red':
-    case 'socket_2pt':
-    case 'bell_230v':
-      return -8;
-    default:
-      return DIN_RAIL_X;
-  }
+  return getDeviceSpec(kind)?.mountX ?? DIN_RAIL_X;
 }
 
 export function getDinSlotWorldPos(slotIndex, slotWidth) {
@@ -103,267 +81,18 @@ function wagoPortLocal(boxLx, boxLy, boxLz, rotDeg, portPx) {
 }
 
 export function buildTerminalsForComponent(comp) {
-  const mk = (portKey, label, roleHint, localPos, exitDir, isRear = false) => ({
-    id: `${comp.id}__${portKey}`,
+  const spec = getDeviceSpec(comp?.kind);
+  if (!spec || !Array.isArray(spec.terminals)) return [];
+  return spec.terminals.map((tDef) => ({
+    id: `${comp.id}__${tDef.portKey}`,
     componentId: comp.id,
-    portKey,
-    label: `${comp.label} ${label}`,
-    roleHint,
-    localPos,
-    exitDir,
-    isRear
-  });
-
-  switch (comp.kind) {
-    case 'rcd_main':
-      // Exact Lab CAD ports (hardwareBuilders.js:813-816)
-      return [
-        mk('N_IN', 'N دخول (أعلى)', 'N', [8.5, 41.5, 9], [0, 1, 0]),
-        mk('L_IN', 'L دخول (أعلى)', 'L', [1.5, 41.5, -9], [0, 1, 0]),
-        mk('N_OUT', 'N خروج (أسفل)', 'N', [8.5, -41.5, 9], [0, -1, 0]),
-        mk('L_OUT', 'L خروج (أسفل)', 'L', [1.5, -41.5, -9], [0, -1, 0])
-      ];
-
-    case 'rcd_4p':
-      // 4P 72mm width (poles at 18mm module spacing: N=+27, L1=+9, L2=-9, L3=-27)
-      return [
-        mk('N_IN', 'N دخول', 'N', [8.5, 41.5, 27], [0, 1, 0]),
-        mk('L1_IN', 'L1 دخول', 'L', [1.5, 41.5, 9], [0, 1, 0]),
-        mk('L2_IN', 'L2 دخول', 'L', [1.5, 41.5, -9], [0, 1, 0]),
-        mk('L3_IN', 'L3 دخول', 'L', [1.5, 41.5, -27], [0, 1, 0]),
-        mk('N_OUT', 'N خروج', 'N', [8.5, -41.5, 27], [0, -1, 0]),
-        mk('L1_OUT', 'L1 خروج', 'L', [1.5, -41.5, 9], [0, -1, 0]),
-        mk('L2_OUT', 'L2 خروج', 'L', [1.5, -41.5, -9], [0, -1, 0]),
-        mk('L3_OUT', 'L3 خروج', 'L', [1.5, -41.5, -27], [0, -1, 0])
-      ];
-
-    case 'mcb_1pn':
-      // Exact disjoncteur_406771 CAD ports relative to mcbCenter [34.83, 41.75, 9]
-      return [
-        mk('N_IN', 'N دخول (أعلى)', 'N', [11.51, 41.5, 4.5], [0, 1, 0]),
-        mk('L_IN', 'L دخول (أعلى)', 'L', [4.51, 41.5, -4.5], [0, 1, 0]),
-        mk('N_OUT', 'N خروج (أسفل)', 'N', [11.51, -41.75, 4.5], [0, -1, 0]),
-        mk('L_OUT', 'L خروج (أسفل)', 'L', [4.51, -41.75, -4.5], [0, -1, 0])
-      ];
-
-    case 'mcb_3p':
-      // 3 single-pole bodies centered at pz = +18, 0, -18; phase pockets at pz - 4.5
-      return [
-        mk('L1_IN', 'L1 دخول', 'L', [4.51, 41.5, 13.5], [0, 1, 0]),
-        mk('L2_IN', 'L2 دخول', 'L', [4.51, 41.5, -4.5], [0, 1, 0]),
-        mk('L3_IN', 'L3 دخول', 'L', [4.51, 41.5, -22.5], [0, 1, 0]),
-        mk('L1_OUT', 'L1 خروج', 'L', [4.51, -41.75, 13.5], [0, -1, 0]),
-        mk('L2_OUT', 'L2 خروج', 'L', [4.51, -41.75, -4.5], [0, -1, 0]),
-        mk('L3_OUT', 'L3 خروج', 'L', [4.51, -41.75, -22.5], [0, -1, 0])
-      ];
-
-    case 'busbar_pe':
-      // Matches brass PE terminal collars built directly onto busbar_pe
-      return [
-        mk('PE_1', 'PE 1', 'PE', [1.5, -9.5, 60], [0, -1, 0]),
-        mk('PE_2', 'PE 2', 'PE', [1.5, -9.5, 36], [0, -1, 0]),
-        mk('PE_3', 'PE 3', 'PE', [1.5, -9.5, 12], [0, -1, 0]),
-        mk('PE_4', 'PE 4', 'PE', [1.5, -9.5, -12], [0, -1, 0]),
-        mk('PE_5', 'PE 5', 'PE', [1.5, -9.5, -36], [0, -1, 0]),
-        mk('PE_6', 'PE 6', 'PE', [1.5, -9.5, -60], [0, -1, 0])
-      ];
-
-    case 'telerupteur':
-      // Stepped DIN body (same RCD profile depth 18mm): top A1/1, bottom A2/2
-      return [
-        mk('A1', 'A1 الوشيعة', 'COIL', [8.5, 41.5, 4.5], [0, 1, 0]),
-        mk('1', '1 مدخل القطب', 'L', [1.5, 41.5, -4.5], [0, 1, 0]),
-        mk('A2', 'A2 محايد', 'N', [8.5, -41.5, 4.5], [0, -1, 0]),
-        mk('2', '2 مخرج المصباح', 'SWITCHED_RETURN', [1.5, -41.5, -4.5], [0, -1, 0])
-      ];
-
-    case 'minuterie':
-      // 18mm DIN Staircase Timer (Minuterie 16A): top N/L, bottom B (pushbutton) / 4 (lamp output)
-      return [
-        mk('N', 'N محايد', 'N', [8.5, 41.5, 4.5], [0, 1, 0]),
-        mk('L', 'L طور التغذية', 'L', [1.5, 41.5, -4.5], [0, 1, 0]),
-        mk('B', 'B رجوع الضاغط', 'COIL', [8.5, -41.5, 4.5], [0, -1, 0]),
-        mk('4', '4 مخرج المصابيح', 'SWITCHED_RETURN', [1.5, -41.5, -4.5], [0, -1, 0])
-      ];
-
-    case 'contactor_3p':
-      // Stepped upper/lower decks at x=+10, y=+-41.5 with clean 10mm column spacing
-      return [
-        mk('L1', 'L1 قوة', 'L', [10, 41.5, 20], [0, 1, 0]),
-        mk('L2', 'L2 قوة', 'L', [10, 41.5, 10], [0, 1, 0]),
-        mk('L3', 'L3 قوة', 'L', [10, 41.5, 0], [0, 1, 0]),
-        mk('NO13', '13 NO مساعد', 'CONTACT', [10, 41.5, -10], [0, 1, 0]),
-        mk('A1', 'A1 وشيعة', 'COIL', [10, 41.5, -20], [0, 1, 0]),
-        mk('T1', 'T1 مخرج', 'SWITCHED_RETURN', [10, -41.5, 20], [0, -1, 0]),
-        mk('T2', 'T2 مخرج', 'SWITCHED_RETURN', [10, -41.5, 10], [0, -1, 0]),
-        mk('T3', 'T3 مخرج', 'SWITCHED_RETURN', [10, -41.5, 0], [0, -1, 0]),
-        mk('NO14', '14 NO استمرار', 'CONTACT', [10, -41.5, -10], [0, -1, 0]),
-        mk('A2', 'A2 وشيعة', 'N', [10, -41.5, -20], [0, -1, 0])
-      ];
-
-    case 'thermal_relay_lrd':
-      // Stepped lower power outputs matching L1/L2/L3 (+20,+10,0) + front stepped 95/96/97/98
-      return [
-        mk('T1_OUT', 'T1/2 خروج', 'SWITCHED_RETURN', [10, -22.5, 20], [0, -1, 0]),
-        mk('T2_OUT', 'T2/4 خروج', 'SWITCHED_RETURN', [10, -22.5, 10], [0, -1, 0]),
-        mk('T3_OUT', 'T3/6 خروج', 'SWITCHED_RETURN', [10, -22.5, 0], [0, -1, 0]),
-        mk('NC95', '95 NC حماية', 'CONTACT', [16, -22.5, -9], [0, -1, 0]),
-        mk('NC96', '96 NC للتحكم', 'CONTACT', [16, -22.5, -19], [0, -1, 0]),
-        mk('NO97', '97 NO إشارة عطل', 'CONTACT', [7, -22.5, -9], [0, -1, 0]),
-        mk('NO98', '98 NO مصباح عطل', 'CONTACT', [7, -22.5, -19], [0, -1, 0])
-      ];
-
-    case 'aux_1no_1nc':
-      return [
-        mk('NO53', '53 NO', 'CONTACT', [4, 17, 10], [0, 1, 0]),
-        mk('NO54', '54 NO', 'CONTACT', [4, -17, 10], [0, -1, 0]),
-        mk('NC61', '61 NC', 'CONTACT', [4, 17, -10], [0, 1, 0]),
-        mk('NC62', '62 NC', 'CONTACT', [4, -17, -10], [0, -1, 0])
-      ];
-
-    case 'aux_2no':
-      return [
-        mk('NO53', '53 NO', 'CONTACT', [4, 17, 10], [0, 1, 0]),
-        mk('NO54', '54 NO', 'CONTACT', [4, -17, 10], [0, -1, 0]),
-        mk('NO63', '63 NO', 'CONTACT', [4, 17, -10], [0, 1, 0]),
-        mk('NO64', '64 NO', 'CONTACT', [4, -17, -10], [0, -1, 0])
-      ];
-
-    case 'aux_delay_on':
-      return [
-        mk('NC55', '55 NC مؤقت', 'CONTACT', [4, 17, 10], [0, 1, 0]),
-        mk('NC56', '56 NC مؤقت', 'CONTACT', [4, -17, 10], [0, -1, 0]),
-        mk('NO67', '67 NO مؤقت', 'CONTACT', [4, 17, -10], [0, 1, 0]),
-        mk('NO68', '68 NO مؤقت', 'CONTACT', [4, -17, -10], [0, -1, 0])
-      ];
-
-    case 'jbox_small': {
-      const wL1 = wagoPortLocal(22.8, 9, 0, 180, -3.2);
-      const wL2 = wagoPortLocal(22.8, 9, 0, 180, 3.2);
-      const wN1 = wagoPortLocal(0, 5, 0, 180, -3.2);
-      const wN2 = wagoPortLocal(0, 5, 0, 180, 3.2);
-      const wR1 = wagoPortLocal(-22, 9, 0, 0, -3.2);
-      const wR2 = wagoPortLocal(-22, 9, 0, 0, 3.2);
-      return [
-        mk('W1A', 'Wago L1 (أحمر)', 'L', wL1.localPos, wL1.exitDir),
-        mk('W1B', 'Wago L2 (أحمر)', 'L', wL2.localPos, wL2.exitDir),
-        mk('W2A', 'Wago N1 (أزرق)', 'N', wN1.localPos, wN1.exitDir),
-        mk('W2B', 'Wago N2 (أزرق)', 'N', wN2.localPos, wN2.exitDir),
-        mk('W3A', 'Wago R1 (برتقالي)', 'SWITCHED_RETURN', wR1.localPos, wR1.exitDir),
-        mk('W3B', 'Wago R2 (برتقالي)', 'SWITCHED_RETURN', wR2.localPos, wR2.exitDir)
-      ];
-    }
-
-    case 'jbox_medium': {
-      const defs = [
-        { k: 'WR1A', l: 'R1A (برتقالي)', r: 'SWITCHED_RETURN', p: wagoPortLocal(-54, 20, 0, 0, -3.2) },
-        { k: 'WR1B', l: 'R1B (برتقالي)', r: 'SWITCHED_RETURN', p: wagoPortLocal(-54, 20, 0, 0, 3.2) },
-        { k: 'WN1', l: 'N1 (أزرق)', r: 'N', p: wagoPortLocal(-27, 20, 0, 0, -6.0) },
-        { k: 'WN2', l: 'N2 (أزرق)', r: 'N', p: wagoPortLocal(-27, 20, 0, 0, 0.0) },
-        { k: 'WN3', l: 'N3 (أزرق)', r: 'N', p: wagoPortLocal(-27, 20, 0, 0, 6.0) },
-        { k: 'WR2A', l: 'Nav1/R2A (بنفسجي)', r: 'SWITCHED_RETURN', p: wagoPortLocal(0, 26, 3, 0, -3.2) },
-        { k: 'WR2B', l: 'Nav1/R2B (بنفسجي)', r: 'SWITCHED_RETURN', p: wagoPortLocal(0, 26, 3, 0, 3.2) },
-        { k: 'WR3A', l: 'Nav2/R3A (بنفسجي 2)', r: 'SWITCHED_RETURN', p: wagoPortLocal(27, 16, 5, 0, -3.2) },
-        { k: 'WR3B', l: 'Nav2/R3B (بنفسجي 2)', r: 'SWITCHED_RETURN', p: wagoPortLocal(27, 16, 5, 0, 3.2) },
-        { k: 'WL1', l: 'L1 (أحمر)', r: 'L', p: wagoPortLocal(54, 18, 0, 180, -3.2) },
-        { k: 'WL2', l: 'L2 (أحمر)', r: 'L', p: wagoPortLocal(54, 18, 0, 180, 3.2) }
-      ];
-      return defs.map((d) => mk(d.k, d.l, d.r, d.p.localPos, d.p.exitDir));
-    }
-
-    case 'jbox_large': {
-      const banks = [
-        { prefix: 'WL1', label: 'L1', lx: -115, rot: 180, role: 'L' },
-        { prefix: 'WL2', label: 'L2', lx: -82, rot: 180, role: 'L' },
-        { prefix: 'WL3', label: 'L3', lx: -49, rot: 180, role: 'L' },
-        { prefix: 'WN', label: 'N', lx: -16, rot: 0, role: 'N' },
-        { prefix: 'WPE', label: 'PE', lx: 17, rot: 0, role: 'PE' },
-        { prefix: 'WC', label: 'Cmd', lx: 50, rot: 0, role: 'SWITCHED_RETURN' },
-        { prefix: 'WR1', label: 'Ret1', lx: 83, rot: 0, role: 'SWITCHED_RETURN' },
-        { prefix: 'WR2', label: 'Ret2', lx: 116, rot: 0, role: 'CONTACT' }
-      ];
-      const out = [];
-      for (const b of banks) {
-        const slots = [-6.0, 0.0, 6.0];
-        slots.forEach((px, idx) => {
-          const w = wagoPortLocal(b.lx, 12, 0, b.rot, px);
-          out.push(mk(`${b.prefix}_${idx + 1}`, `${b.label}.${idx + 1}`, b.role, w.localPos, w.exitDir));
-        });
-      }
-      return out;
-    }
-
-    case 'switch_simple':
-      return [
-        mk('L', 'مدخل L', 'L', rotY90(12, 13, -25.6), [-1, 0, 0], true),
-        mk('OUT1', 'مخرج 1', 'SWITCHED_RETURN', rotY90(-12, -13, -25.6), [-1, 0, 0], true)
-      ];
-
-    case 'switch_double':
-      return [
-        mk('L', 'مشترك L', 'L', rotY90(0, 13, -25.6, 0.9), [-1, 0, 0], true),
-        mk('OUT1', 'مخرج 1', 'SWITCHED_RETURN', rotY90(12, -13, -25.6, 0.9), [-1, 0, 0], true),
-        mk('OUT2', 'مخرج 2', 'SWITCHED_RETURN', rotY90(-12, -13, -25.6, 0.9), [-1, 0, 0], true)
-      ];
-
-    case 'switch_va_et_vient':
-      return [
-        mk('COM', 'مشترك L', 'L', rotY90(0, 13, -25.6, 0.95), [-1, 0, 0], true),
-        mk('N1', 'ممر 1', 'SWITCHED_RETURN', rotY90(12, -13, -25.6, 0.95), [-1, 0, 0], true),
-        mk('N2', 'ممر 2', 'SWITCHED_RETURN', rotY90(-12, -13, -25.6, 0.95), [-1, 0, 0], true)
-      ];
-
-    case 'pushbutton_no':
-      return [
-        mk('P3', '13 NO دخول', 'L', rotY90(10, 12, -23.5), [-1, 0, 0], true),
-        mk('P4', '14 NO خروج', 'SWITCHED_RETURN', rotY90(-10, -12, -23.5), [-1, 0, 0], true)
-      ];
-
-    case 'pushbutton_nc':
-    case 'emergency_stop':
-      return [
-        mk('P1', '11 NC دخول', 'L', rotY90(10, 12, -23.5), [-1, 0, 0], true),
-        mk('P2', '12 NC خروج', 'SWITCHED_RETURN', rotY90(-10, -12, -23.5), [-1, 0, 0], true)
-      ];
-
-    case 'socket_2pt':
-      return [
-        mk('L', 'طور L', 'L', rotY90(-10, -10, -24.0), [-1, 0, 0], true),
-        mk('N', 'محايد N', 'N', rotY90(10, -10, -24.0), [-1, 0, 0], true),
-        mk('PE', 'أرضي PE', 'PE', rotY90(0, 13, -24.0), [-1, 0, 0], true)
-      ];
-
-    case 'lamp_e27':
-      return [
-        mk('L', 'طور L', 'SWITCHED_RETURN', rotY90(8.5, 0, -19.5, 0.64), [-1, 0, 0], true),
-        mk('N', 'محايد N', 'N', rotY90(-8.5, 0, -19.5, 0.64), [-1, 0, 0], true)
-      ];
-
-    case 'bell_230v':
-      return [
-        mk('L', 'طور الجرس L', 'SWITCHED_RETURN', rotY90(-9, 9, -22.5), [-1, 0, 0], true),
-        mk('N', 'محايد الجرس N', 'N', rotY90(9, -9, -22.5), [-1, 0, 0], true)
-      ];
-
-    case 'pilot_green':
-    case 'pilot_red':
-      return [
-        mk('X1', 'X1 دخول', 'SWITCHED_RETURN', rotY90(8, 10, -21.5), [-1, 0, 0], true),
-        mk('X2', 'X2 محايد', 'N', rotY90(-8, -10, -21.5), [-1, 0, 0], true)
-      ];
-
-    case 'motor_3p':
-      // Open terminal box studs centered on [10, 32, 0] + PE earth bolt on side flange
-      return [
-        mk('U1', 'U1 (L1)', 'SWITCHED_RETURN', [10, 38, 12], [0, 1, 0]),
-        mk('V1', 'V1 (L2)', 'L', [10, 38, 0], [0, 1, 0]),
-        mk('W1', 'W1 (L3)', 'SWITCHED_RETURN', [10, 38, -12], [0, 1, 0]),
-        mk('PE', 'PE تأريض', 'PE', [20, -18, 28], [0, -1, 0])
-      ];
-
-    default:
-      return [];
-  }
+    portKey: tDef.portKey,
+    label: `${comp.label} ${tDef.label}`,
+    roleHint: tDef.roleHint,
+    localPos: [...tDef.localPos],
+    exitDir: [...tDef.exitDir],
+    isRear: Boolean(tDef.isRear)
+  }));
 }
 
 export function getShortTermBadge(term) {
@@ -398,40 +127,7 @@ export function getFrontPopOutWorldPos(term, comp, allComponents = [], siblingRe
 }
 
 export function getJBoxSpec(kind) {
-  if (kind === 'jbox_small') {
-    return {
-      w: 80,
-      h: 80,
-      topGromZ: [19, -19],
-      botGromZ: [19, -19],
-      sideGromY: [18, -18],
-      topBotWidthMm: 26,
-      sideWidthMm: 23
-    };
-  }
-  if (kind === 'jbox_medium') {
-    return {
-      w: 156,
-      h: 112,
-      topGromZ: [48, 0, -48],
-      botGromZ: [48, 0, -48],
-      sideGromY: [24, -24],
-      topBotWidthMm: 34,
-      sideWidthMm: 28
-    };
-  }
-  if (kind === 'jbox_large') {
-    return {
-      w: 310,
-      h: 112,
-      topGromZ: [112, 38, -38, -112],
-      botGromZ: [112, 38, -38, -112],
-      sideGromY: [24, -24],
-      topBotWidthMm: 36,
-      sideWidthMm: 28
-    };
-  }
-  return null;
+  return getDeviceSpec(kind)?.jboxSpec ?? null;
 }
 
 export function getJBoxEdgePoints(comp, allComponents = []) {
@@ -652,36 +348,7 @@ const EXIT_STUB_MM = 9;
 const APPROACH_STUB_MM = 9;
 
 function getHalfExtentsForKind(kind) {
-  switch (kind) {
-    case 'rcd_main':
-      return { hx: 34, hy: 41.5, hz: 18, ox: 0 };
-    case 'rcd_4p':
-      return { hx: 34, hy: 41.5, hz: 36, ox: 0 };
-    case 'mcb_1pn':
-    case 'telerupteur':
-    case 'minuterie':
-      return { hx: 34, hy: 41.5, hz: 9, ox: 0 };
-    case 'mcb_3p':
-      return { hx: 34, hy: 41.5, hz: 27, ox: 0 };
-    case 'contactor_3p':
-      return { hx: 34.8, hy: 41.5, hz: 27, ox: 0 };
-    case 'thermal_relay_lrd':
-      return { hx: 22, hy: 22.5, hz: 26, ox: 2 };
-    case 'aux_1no_1nc':
-    case 'aux_2no':
-    case 'aux_delay_on':
-      return { hx: 10, hy: 17, hz: 18, ox: 0 };
-    case 'jbox_small':
-      return { hx: 21, hy: 40, hz: 40, ox: 0 };
-    case 'jbox_medium':
-      return { hx: 21, hy: 56, hz: 78, ox: 0 };
-    case 'jbox_large':
-      return { hx: 21, hy: 56, hz: 155, ox: 0 };
-    case 'motor_3p':
-      return { hx: 28, hy: 30, hz: 35, ox: 0 };
-    default:
-      return { hx: 16, hy: 36, hz: 36, ox: 0 };
-  }
+  return getDeviceSpec(kind)?.halfExtents ?? { hx: 16, hy: 36, hz: 36, ox: 0 };
 }
 
 export function buildComponentAABBs(allComponents) {
@@ -1735,7 +1402,7 @@ export function routeAllWorkshopWires(wires, components, terminalsById, getTermi
 
     const fromComp = components.find((c) => c.id === tFrom.componentId) ?? null;
     const toComp = components.find((c) => c.id === tTo.componentId) ?? null;
-    const wireRadius = w.diameterMm2 >= 10 ? 1.85 : w.diameterMm2 >= 6 ? 1.6 : w.diameterMm2 >= 2.5 ? 1.35 : 1.15;
+    const wireRadius = getWireRadiusMm(w.diameterMm2 ?? 1.5);
     const ctx = {
       role: w.role,
       color: w.color,

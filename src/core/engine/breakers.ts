@@ -99,8 +99,14 @@ export function evaluateRcdBreaker(
     return;
   }
 
-  // مواءمة الإشارة بين خط الطور وخط الرجوع في المحايد لقياس التيار المتبقي الفعلي
-  const residualMa = Math.abs(Math.abs(iL) - Math.abs(iN)) * 1000;
+  // مواءمة الإشارة بين خطوط الطور وخط الرجوع في المحايد لقياس التيار المتبقي الفعلي (أحادي أو رباعي الأقطاب)
+  const residualMa = Array.isArray(rcd.extraPhaseBranchIds) && rcd.extraPhaseBranchIds.length > 0
+    ? Math.abs(
+        iL +
+        rcd.extraPhaseBranchIds.reduce((sum, bid) => sum + (circuit.branches[bid]?.current ?? 0), 0) +
+        iN
+      ) * 1000
+    : Math.abs(Math.abs(iL) - Math.abs(iN)) * 1000;
   rcd.measuredResidualCurrentMa = residualMa;
 
   if (residualMa >= rcd.sensitivityMa) {

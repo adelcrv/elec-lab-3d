@@ -6,13 +6,29 @@
  * plus schematic perpendicular bow in Y/Z) before returning cleanly to its original path.
  */
 
-export function isArcWaypoint(pt) {
+                                                                                       
+
+                               
+             
+                             
+ 
+
+                                 
+                           
+                         
+                            
+                          
+                          
+                       
+ 
+
+export function isArcWaypoint(pt         )          {
   return Array.isArray(pt) && pt[3] === 'arc';
 }
 
-export function stripHopOverArcs(waypoints) {
+export function stripHopOverArcs(waypoints                                    )                             {
   if (!Array.isArray(waypoints)) return [];
-  const out = [];
+  const out                             = [];
   for (let i = 0; i < waypoints.length; i++) {
     const p = waypoints[i];
     if (!Array.isArray(p) || p.length < 3) continue;
@@ -22,7 +38,7 @@ export function stripHopOverArcs(waypoints) {
   return out;
 }
 
-function dist3(a, b) {
+function dist3(a          , b          )         {
   return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 }
 
@@ -30,8 +46,8 @@ function dist3(a, b) {
  * Given an ordered list of `{ id, waypoints }`, mutates/updates `entry.waypoints`
  * in-place so every visual/planar crossing becomes an explicit semicircular bridge.
  */
-export function injectSemicircularHopOvers(
-  wireEntries,
+export function injectSemicircularHopOvers                        (
+  wireEntries     ,
   {
     desiredRadiusMm = 5.0,
     minClearEndMm = 2.2,
@@ -39,16 +55,16 @@ export function injectSemicircularHopOvers(
     liftClearanceX = 6.8,
     schematicBowMm = 3.8,
     arcSegments = 8
-  } = {}
-) {
+  }                 = {}
+)      {
   if (!Array.isArray(wireEntries) || wireEntries.length < 2) return wireEntries;
 
   const cleanPolylines = wireEntries.map((entry) => stripHopOverArcs(entry.waypoints));
 
   // Map: wireIdx -> segIdx -> array of { sCross, xOther }
-  const hopsByWireSeg = wireEntries.map(() => new Map());
+  const hopsByWireSeg = wireEntries.map(() => new Map                                                   ());
 
-  const addHop = (wIdx, sIdx, sCross, xOther) => {
+  const addHop = (wIdx        , sIdx        , sCross        , xOther        )       => {
     let list = hopsByWireSeg[wIdx].get(sIdx);
     if (!list) {
       list = [];
@@ -135,7 +151,7 @@ export function injectSemicircularHopOvers(
       continue;
     }
 
-    const rebuilt = [poly[0]];
+    const rebuilt                  = [poly[0]];
     for (let sIdx = 0; sIdx < poly.length - 1; sIdx++) {
       const p0 = poly[sIdx];
       const p1 = poly[sIdx + 1];
@@ -147,7 +163,7 @@ export function injectSemicircularHopOvers(
 
       const len = dist3(p0, p1);
       const sorted = [...rawHops].sort((a, b) => a.sCross - b.sCross);
-      const merged = [];
+      const merged                                                                         = [];
       for (const h of sorted) {
         const last = merged[merged.length - 1];
         if (!last || h.sCross - last.sEndCenter > 1.6) {
@@ -164,7 +180,7 @@ export function injectSemicircularHopOvers(
 
       // Merge ultra-tight crossings (< 6.6mm center-to-center) into a single arch span;
       // keep 7mm+ parallel wire bundles as distinct individual semicircles (⌒_⌒).
-      const groups = [];
+      const groups                                                                         = [];
       for (const m of merged) {
         const prev = groups[groups.length - 1];
         if (prev && m.sStartCenter - prev.sEndCenter < 6.6) {
@@ -200,7 +216,7 @@ export function injectSemicircularHopOvers(
         const bowScale = Math.min(1.0, r / 4.2);
         const bowMm = schematicBowMm * bowScale;
 
-        const emitArcPoint = (sPos, sinVal) => {
+        const emitArcPoint = (sPos        , sinVal        )       => {
           const u = Math.max(0.01, Math.min(0.99, sPos / len));
           const bx = p0[0] + u * (p1[0] - p0[0]);
           const by = p0[1] + u * (p1[1] - p0[1]);

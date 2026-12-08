@@ -28,6 +28,7 @@ import {
   WIRE_COLOR_OPTIONS,
   WIRE_DIAMETER_OPTIONS
 } from './workshopTypes.js';
+import { getDeviceSpec } from './deviceRegistry.js';
 
 function addTriplanarUVs(geo) {
   const posAttr = geo.attributes.position;
@@ -1175,39 +1176,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     }
 
     if (comp.kind === 'jbox_small' || comp.kind === 'jbox_medium' || comp.kind === 'jbox_large') {
-      const spec = comp.kind === 'jbox_small'
-        ? {
-            w: 80, h: 80,
-            wagos: [
-              { lx: 22.8, ly: 9, lz: 0, ports: 2, colorDotHex: 0xdc2626, rotDeg: 180 },
-              { lx: 0, ly: 5, lz: 0, ports: 2, colorDotHex: 0x2563eb, rotDeg: 180 },
-              { lx: -22, ly: 9, lz: 0, ports: 2, colorDotHex: 0xf97316, rotDeg: 0 }
-            ]
-          }
-        : comp.kind === 'jbox_medium'
-          ? {
-              w: 156, h: 112,
-              wagos: [
-                { lx: -54, ly: 20, lz: 0, ports: 2, colorDotHex: 0xf97316, rotDeg: 0 },
-                { lx: -27, ly: 20, lz: 0, ports: 3, colorDotHex: 0x2563eb, rotDeg: 0 },
-                { lx: 0, ly: 26, lz: 3, ports: 2, colorDotHex: 0x9333ea, rotDeg: 0 },
-                { lx: 27, ly: 16, lz: 5, ports: 2, colorDotHex: 0xc084fc, rotDeg: 0 },
-                { lx: 54, ly: 18, lz: 0, ports: 2, colorDotHex: 0xdc2626, rotDeg: 180 }
-              ]
-            }
-          : {
-              w: 310, h: 112,
-              wagos: [
-                { lx: -115, ly: 12, lz: 0, ports: 3, colorDotHex: 0xdc2626, rotDeg: 180 },
-                { lx: -82, ly: 12, lz: 0, ports: 3, colorDotHex: 0x78350f, rotDeg: 180 },
-                { lx: -49, ly: 12, lz: 0, ports: 3, colorDotHex: 0x334155, rotDeg: 180 },
-                { lx: -16, ly: 12, lz: 0, ports: 3, colorDotHex: 0x2563eb, rotDeg: 0 },
-                { lx: 17, ly: 12, lz: 0, ports: 3, colorDotHex: 0x16a34a, rotDeg: 0 },
-                { lx: 50, ly: 12, lz: 0, ports: 3, colorDotHex: 0xf97316, rotDeg: 0 },
-                { lx: 83, ly: 12, lz: 0, ports: 3, colorDotHex: 0x9333ea, rotDeg: 0 },
-                { lx: 116, ly: 12, lz: 0, ports: 3, colorDotHex: 0xeab308, rotDeg: 0 }
-              ]
-            };
+      const spec = getDeviceSpec(comp.kind)?.jboxSpec;
       const { grp: jb, lidGrp } = buildLabJunctionBox(comp, spec.w, spec.h, spec.wagos, Boolean(comp.lidOpen ?? true));
       grp.add(jb);
       ref.jBoxLidGroup = lidGrp;

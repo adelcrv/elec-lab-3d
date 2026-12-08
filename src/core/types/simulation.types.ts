@@ -164,9 +164,9 @@ export interface FaultBridgeBranch extends BaseBranch {
 export interface McbBreaker {
   id: string;
   kind: 'MCB';
-  poles: '1P+N' | '2P';
+  poles: '1P+N' | '2P' | '3P' | '4P';
   curve: BreakerCurve;          // B (3–5 In), C (5–10 In), D (10–20 In)
-  ratedCurrentIn: 10 | 16 | 20 | 25 | 32;
+  ratedCurrentIn: 2 | 10 | 16 | 20 | 25 | 32;
   state: BreakerState;
   tripReason: TripReason;
 
@@ -194,6 +194,8 @@ export interface RcdBreaker {
 
   phaseBranchId: string;
   neutralBranchId: string;
+  /** أفرع الطور الإضافية للقاطع التفاضلي رباعي الأقطاب (4P RCD) */
+  extraPhaseBranchIds?: string[];
 
   /** الفرق اللحظي المحسوب |I_L - I_N| بالميلي أمبير */
   measuredResidualCurrentMa: number;

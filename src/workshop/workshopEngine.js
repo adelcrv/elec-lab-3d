@@ -17,6 +17,7 @@ import {
   MAX_DIN_CIRCUIT_DEVICES,
   WIRE_DIAMETER_OPTIONS
 } from './workshopTypes.js';
+import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
 
 function ampacityForMm2(mm2) {
   return WIRE_DIAMETER_OPTIONS.find((d) => d.mm2 === mm2)?.maxAmps ?? 16;
@@ -45,8 +46,9 @@ export class FreeWorkshopEngine {
 
   createCompRecord(id, kind, label, slotIndex, attachedToId) {
     const def = getCatalogItem(kind);
-    const mountZone = def?.mountZone ?? (kind === 'busbar_pe' ? 'earth_rail' : 'field_rail_1');
-    const slotWidth = def?.slotWidth ?? (kind === 'rcd_main' ? 2 : kind === 'rcd_4p' ? 4 : 1);
+    const caps = getDeviceCapabilities(kind);
+    const mountZone = def?.mountZone ?? 'field_rail_1';
+    const slotWidth = def?.slotWidth ?? 1;
     const comp = {
       id,
       kind,
@@ -56,11 +58,7 @@ export class FreeWorkshopEngine {
       slotWidth,
       attachedToId,
       ratingA: def?.defaultRatingA ?? 16,
-      isClosed:
-        kind === 'rcd_main' ||
-        kind === 'rcd_4p' ||
-        kind === 'pushbutton_nc' ||
-        kind === 'emergency_stop',
+      isClosed: Boolean(caps.initialClosed),
       secondaryClosed: false,
       tripped: false,
       delaySec: def?.defaultDelaySec ?? 3,
@@ -635,96 +633,8 @@ export class FreeWorkshopEngine {
   }
 
   getInternalBridgesForComponent(comp) {
-    const bridges = [];
-    if (comp.kind === 'thermal_relay_lrd') {
-      bridges.push(
-        { fromPort: 'NC95', toPort: 'NC96', closed: !comp.tripped, resistance: 0.01, tag: `${comp.id}_nc` },
-        { fromPort: 'NO97', toPort: 'NO98', closed: comp.tripped, resistance: 0.01, tag: `${comp.id}_no` }
-      );
-      if (comp.attachedToId) {
-        bridges.push(
-          { fromPort: `${comp.attachedToId}__T1`, toPort: 'T1_OUT', closed: true, resistance: 0.005, tag: `${comp.id}_p1` },
-          { fromPort: `${comp.attachedToId}__T2`, toPort: 'T2_OUT', closed: true, resistance: 0.005, tag: `${comp.id}_p2` },
-          { fromPort: `${comp.attachedToId}__T3`, toPort: 'T3_OUT', closed: true, resistance: 0.005, tag: `${comp.id}_p3` }
-        );
-      }
-    } else if (comp.kind === 'switch_simple') {
-      bridges.push({ fromPort: 'L', toPort: 'OUT1', closed: comp.isClosed, resistance: 0.01, tag: comp.id });
-    } else if (comp.kind === 'switch_double') {
-      bridges.push(
-        { fromPort: 'L', toPort: 'OUT1', closed: comp.isClosed, resistance: 0.01, tag: `${comp.id}_1` },
-        { fromPort: 'L', toPort: 'OUT2', closed: Boolean(comp.secondaryClosed), resistance: 0.01, tag: `${comp.id}_2` }
-      );
-    } else if (comp.kind === 'switch_va_et_vient') {
-      bridges.push(
-        { fromPort: 'COM', toPort: 'N1', closed: comp.isClosed, resistance: 0.01, tag: `${comp.id}_n1` },
-        { fromPort: 'COM', toPort: 'N2', closed: !comp.isClosed, resistance: 0.01, tag: `${comp.id}_n2` }
-      );
-    } else if (comp.kind === 'pushbutton_no') {
-      bridges.push({ fromPort: 'P3', toPort: 'P4', closed: comp.isClosed, resistance: 0.01, tag: comp.id });
-    } else if (comp.kind === 'pushbutton_nc' || comp.kind === 'emergency_stop') {
-      bridges.push({ fromPort: 'P1', toPort: 'P2', closed: comp.isClosed, resistance: 0.01, tag: comp.id });
-    } else if (comp.kind === 'contactor_3p') {
-      const active = Boolean(comp.isClosed && !comp.tripped);
-      bridges.push(
-        { fromPort: 'L1', toPort: 'T1', closed: active, resistance: 0.01, tag: `${comp.id}_p1` },
-        { fromPort: 'L2', toPort: 'T2', closed: active, resistance: 0.01, tag: `${comp.id}_p2` },
-        { fromPort: 'L3', toPort: 'T3', closed: active, resistance: 0.01, tag: `${comp.id}_p3` },
-        { fromPort: 'NO13', toPort: 'NO14', closed: active, resistance: 0.01, tag: `${comp.id}_hold` }
-      );
-    } else if (comp.kind === 'telerupteur') {
-      bridges.push({ fromPort: '1', toPort: '2', closed: comp.isClosed, resistance: 0.01, tag: comp.id });
-    } else if (comp.kind === 'minuterie') {
-      const timedActive = Boolean(comp.secondaryClosed || comp.energizedTimerSec > 0);
-      bridges.push({ fromPort: 'L', toPort: '4', closed: timedActive, resistance: 0.01, tag: comp.id });
-    } else if (comp.kind === 'aux_1no_1nc' || comp.kind === 'aux_2no' || comp.kind === 'aux_delay_on') {
-      const parent = this.components.find((c) => c.id === comp.attachedToId);
-      const kmActive = Boolean(parent?.isClosed);
-      if (comp.kind === 'aux_1no_1nc') {
-        bridges.push(
-          { fromPort: 'NO53', toPort: 'NO54', closed: kmActive, resistance: 0.01, tag: `${comp.id}_no` },
-          { fromPort: 'NC61', toPort: 'NC62', closed: !kmActive, resistance: 0.01, tag: `${comp.id}_nc` }
-        );
-      } else if (comp.kind === 'aux_2no') {
-        bridges.push(
-          { fromPort: 'NO53', toPort: 'NO54', closed: kmActive, resistance: 0.01, tag: `${comp.id}_no1` },
-          { fromPort: 'NO63', toPort: 'NO64', closed: kmActive, resistance: 0.01, tag: `${comp.id}_no2` }
-        );
-      } else {
-        const delayed = kmActive && comp.energizedTimerSec >= comp.delaySec;
-        bridges.push(
-          { fromPort: 'NC55', toPort: 'NC56', closed: !delayed, resistance: 0.01, tag: `${comp.id}_tnc` },
-          { fromPort: 'NO67', toPort: 'NO68', closed: delayed, resistance: 0.01, tag: `${comp.id}_tno` }
-        );
-      }
-    } else if (comp.kind === 'jbox_small') {
-      bridges.push(
-        { fromPort: 'W1A', toPort: 'W1B', closed: true, resistance: 0.002, tag: `${comp.id}_w1` },
-        { fromPort: 'W2A', toPort: 'W2B', closed: true, resistance: 0.002, tag: `${comp.id}_w2` },
-        { fromPort: 'W3A', toPort: 'W3B', closed: true, resistance: 0.002, tag: `${comp.id}_w3` }
-      );
-    } else if (comp.kind === 'jbox_medium') {
-      bridges.push(
-        { fromPort: 'WN1', toPort: 'WN2', closed: true, resistance: 0.002, tag: `${comp.id}_n12` },
-        { fromPort: 'WN2', toPort: 'WN3', closed: true, resistance: 0.002, tag: `${comp.id}_n23` },
-        { fromPort: 'WR1A', toPort: 'WR1B', closed: true, resistance: 0.002, tag: `${comp.id}_r1` },
-        { fromPort: 'WR2A', toPort: 'WR2B', closed: true, resistance: 0.002, tag: `${comp.id}_r2` },
-        { fromPort: 'WR3A', toPort: 'WR3B', closed: true, resistance: 0.002, tag: `${comp.id}_r3` },
-        { fromPort: 'WL1', toPort: 'WL2', closed: true, resistance: 0.002, tag: `${comp.id}_l` }
-      );
-    } else if (comp.kind === 'jbox_large') {
-      ['WL1', 'WL2', 'WL3', 'WN', 'WPE', 'WC', 'WR1', 'WR2'].forEach((pfx) => {
-        bridges.push(
-          { fromPort: `${pfx}_1`, toPort: `${pfx}_2`, closed: true, resistance: 0.002, tag: `${comp.id}_${pfx}a` },
-          { fromPort: `${pfx}_2`, toPort: `${pfx}_3`, closed: true, resistance: 0.002, tag: `${comp.id}_${pfx}b` }
-        );
-      });
-    } else if (comp.kind === 'busbar_pe') {
-      for (let i = 1; i < 6; i++) {
-        bridges.push({ fromPort: `PE_${i}`, toPort: `PE_${i + 1}`, closed: true, resistance: 0.002, tag: `pe_bar_${i}` });
-      }
-    }
-    return bridges;
+    const fn = getDeviceSpec(comp?.kind)?.electrical?.getBridges;
+    return fn ? fn(comp, this.components) : [];
   }
 
   compileCircuitModel(phasorPart = 're') {
@@ -919,43 +829,29 @@ export class FreeWorkshopEngine {
     });
 
     for (const c of this.components) {
-      if (c.kind === 'mcb_1pn') {
+      const elecSpec = getDeviceSpec(c.kind)?.electrical;
+      if (elecSpec?.mcb) {
+        const mcbDef = elecSpec.mcb;
         const closed = Boolean(c.isClosed && !c.tripped);
-        const lBrId = `br_${c.id}_L`;
-        const nBrId = `br_${c.id}_N`;
-        addSwitchBr(lBrId, intNode(`${c.id}__L_IN`), intNode(`${c.id}__L_OUT`), closed, 0.008);
-        addSwitchBr(nBrId, intNode(`${c.id}__N_IN`), intNode(`${c.id}__N_OUT`), closed, 0.008);
-        const stdIn = [10, 16, 20, 25, 32].includes(c.ratingA) ? c.ratingA : 16;
+        if (mcbDef.polesList) {
+          mcbDef.polesList.forEach((ph) => {
+            addSwitchBr(`br_${c.id}_${ph}`, intNode(`${c.id}__${ph}_IN`), intNode(`${c.id}__${ph}_OUT`), closed, 0.008);
+          });
+        } else {
+          addSwitchBr(`br_${c.id}_L`, intNode(`${c.id}__L_IN`), intNode(`${c.id}__L_OUT`), closed, 0.008);
+          addSwitchBr(`br_${c.id}_N`, intNode(`${c.id}__N_IN`), intNode(`${c.id}__N_OUT`), closed, 0.008);
+        }
+        const stdIn = mcbDef.supportedRatings.includes(c.ratingA) ? c.ratingA : mcbDef.defaultRatingA;
         mcbs[c.id] = {
           id: c.id,
           kind: 'MCB',
-          poles: '1P+N',
-          curve: 'C',
+          poles: mcbDef.poles,
+          curve: mcbDef.curve,
           ratedCurrentIn: stdIn,
           state: c.tripped ? 'TRIPPED' : c.isClosed ? 'CLOSED' : 'OPEN',
           tripReason: c.tripped ? 'MAGNETIC_SHORT_CIRCUIT' : c.isClosed ? 'NONE' : 'MANUAL_OFF',
-          phaseBranchId: lBrId,
-          neutralBranchId: nBrId,
-          thermalEnergyAccumulated: 0,
-          thermalTripThreshold: stdIn * stdIn * 5,
-          thermalLoadPercent: 0,
-          coolingRateK: 0.15
-        };
-      } else if (c.kind === 'mcb_3p') {
-        const closed = Boolean(c.isClosed && !c.tripped);
-        ['L1', 'L2', 'L3'].forEach((ph) => {
-          addSwitchBr(`br_${c.id}_${ph}`, intNode(`${c.id}__${ph}_IN`), intNode(`${c.id}__${ph}_OUT`), closed, 0.008);
-        });
-        const stdIn = [10, 16, 20, 25, 32].includes(c.ratingA) ? c.ratingA : 16;
-        mcbs[c.id] = {
-          id: c.id,
-          kind: 'MCB',
-          poles: '2P',
-          curve: 'C',
-          ratedCurrentIn: stdIn,
-          state: c.tripped ? 'TRIPPED' : c.isClosed ? 'CLOSED' : 'OPEN',
-          tripReason: c.tripped ? 'MAGNETIC_SHORT_CIRCUIT' : c.isClosed ? 'NONE' : 'MANUAL_OFF',
-          phaseBranchId: `br_${c.id}_L1`,
+          phaseBranchId: mcbDef.polesList ? `br_${c.id}_${mcbDef.polesList[0]}` : `br_${c.id}_L`,
+          ...(mcbDef.polesList ? {} : { neutralBranchId: `br_${c.id}_N` }),
           thermalEnergyAccumulated: 0,
           thermalTripThreshold: stdIn * stdIn * 5,
           thermalLoadPercent: 0,
@@ -970,157 +866,27 @@ export class FreeWorkshopEngine {
         addSwitchBr(`br_${b.tag}`, intNode(fromTerm), intNode(toTerm), b.closed, b.resistance);
       }
 
-      if (c.kind === 'contactor_3p' || c.kind === 'telerupteur') {
-        branches[`coil_${c.id}`] = {
-          id: `coil_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'MOTOR',
-          nodeA: intNode(`${c.id}__A1`),
-          nodeB: intNode(`${c.id}__A2`),
-          ratedPowerW: 55,
-          ratedVoltageV: 230,
-          nominalResistance: 960,
-          effectiveResistance: 960,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-      } else if (c.kind === 'minuterie') {
-        branches[`min_supply_${c.id}`] = {
-          id: `min_supply_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'MOTOR',
-          nodeA: intNode(`${c.id}__L`),
-          nodeB: intNode(`${c.id}__N`),
-          ratedPowerW: 4,
-          ratedVoltageV: 230,
-          nominalResistance: 13200,
-          effectiveResistance: 13200,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-        branches[`min_trig_n_${c.id}`] = {
-          id: `min_trig_n_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'MOTOR',
-          nodeA: intNode(`${c.id}__B`),
-          nodeB: intNode(`${c.id}__N`),
-          ratedPowerW: 6,
-          ratedVoltageV: 230,
-          nominalResistance: 8800,
-          effectiveResistance: 8800,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-        branches[`min_trig_l_${c.id}`] = {
-          id: `min_trig_l_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'MOTOR',
-          nodeA: intNode(`${c.id}__B`),
-          nodeB: intNode(`${c.id}__L`),
-          ratedPowerW: 6,
-          ratedVoltageV: 230,
-          nominalResistance: 8800,
-          effectiveResistance: 8800,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-      } else if (c.kind === 'lamp_e27') {
-        branches[`lamp_${c.id}`] = {
-          id: `lamp_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'LAMP',
-          nodeA: intNode(`${c.id}__L`),
-          nodeB: intNode(`${c.id}__N`),
-          ratedPowerW: 100,
-          ratedVoltageV: 230,
-          nominalResistance: 529,
-          effectiveResistance: 529,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-      } else if (c.kind === 'bell_230v') {
-        branches[`bell_${c.id}`] = {
-          id: `bell_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'LAMP',
-          nodeA: intNode(`${c.id}__L`),
-          nodeB: intNode(`${c.id}__N`),
-          ratedPowerW: 35,
-          ratedVoltageV: 230,
-          nominalResistance: 1510,
-          effectiveResistance: 1510,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-      } else if (c.kind === 'pilot_green' || c.kind === 'pilot_red') {
-        branches[`pilot_${c.id}`] = {
-          id: `pilot_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'LAMP',
-          nodeA: intNode(`${c.id}__X1`),
-          nodeB: intNode(`${c.id}__X2`),
-          ratedPowerW: 24,
-          ratedVoltageV: 230,
-          nominalResistance: 2200,
-          effectiveResistance: 2200,
-          hasMetallicChassis: false,
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-      } else if (c.kind === 'socket_2pt' && c.plugLoadActive) {
-        branches[`sock_load_${c.id}`] = {
-          id: `sock_load_${c.id}`,
-          kind: 'LOAD',
-          loadCategory: 'SOCKET_APPLIANCE',
-          nodeA: intNode(`${c.id}__L`),
-          nodeB: intNode(`${c.id}__N`),
-          ratedPowerW: 575,
-          ratedVoltageV: 230,
-          nominalResistance: 92,
-          effectiveResistance: 92,
-          hasMetallicChassis: true,
-          chassisNodeId: intNode(`${c.id}__PE`),
-          actualPowerW: 0,
-          operatingRatio: 0,
-          current: 0
-        };
-      } else if (c.kind === 'motor_3p') {
-        const pairs = [
-          ['mot_uv', 'U1', 'V1'],
-          ['mot_vw', 'V1', 'W1'],
-          ['mot_wu', 'W1', 'U1']
-        ];
-        pairs.forEach(([pfx, pA, pB]) => {
-          branches[`${pfx}_${c.id}`] = {
-            id: `${pfx}_${c.id}`,
+      if (Array.isArray(elecSpec?.loads)) {
+        for (const ld of elecSpec.loads) {
+          if (ld.requiresPlugLoad && !c.plugLoadActive) continue;
+          const bId = `${ld.idPrefix}_${c.id}`;
+          branches[bId] = {
+            id: bId,
             kind: 'LOAD',
-            loadCategory: 'MOTOR',
-            nodeA: intNode(`${c.id}__${pA}`),
-            nodeB: intNode(`${c.id}__${pB}`),
-            ratedPowerW: 620,
-            ratedVoltageV: 230,
-            nominalResistance: 85,
-            effectiveResistance: 85,
-            hasMetallicChassis: true,
-            chassisNodeId: intNode(`${c.id}__PE`),
+            loadCategory: ld.loadCategory,
+            nodeA: intNode(`${c.id}__${ld.portA}`),
+            nodeB: intNode(`${c.id}__${ld.portB}`),
+            ratedPowerW: ld.ratedPowerW,
+            ratedVoltageV: ld.ratedVoltageV,
+            nominalResistance: ld.resistance,
+            effectiveResistance: ld.resistance,
+            hasMetallicChassis: Boolean(ld.chassisPort),
+            ...(ld.chassisPort ? { chassisNodeId: intNode(`${c.id}__${ld.chassisPort}`) } : {}),
             actualPowerW: 0,
             operatingRatio: 0,
             current: 0
           };
-        });
+        }
       }
     }
 
