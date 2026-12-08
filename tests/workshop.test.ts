@@ -21,6 +21,24 @@ import {
 } from '../src/scene/labCircuitRegistry.js';
 import { createLabReadOnlySession } from '../src/scene/labReadOnlyAdapter.js';
 import { CURRICULUM_SECTIONS } from '../src/ui/curriculumData.js';
+import {
+  CURRICULUM_MANIFEST,
+  getCurriculumCount,
+  getCurriculumExercise
+} from '../src/ui/curriculumManifest.js';
+import {
+  getActiveStandard,
+  setActiveStandard,
+  getConductorAmpacity,
+  getCurveMagneticMultiplier,
+  classifyTemperatureByStandard
+} from '../src/standards/electricalStandards.js';
+import {
+  t,
+  getCurrentLanguage,
+  setCurrentLanguage,
+  toggleLanguage
+} from '../src/i18n/translations.js';
 
 test('wireHopOvers injects semicircular bridges at planar crossings and strips cleanly', () => {
   const entries = [
@@ -229,5 +247,44 @@ test('Lab Circuit Registry & Read-Only Dynamic Adapter cover all curriculum TPs 
       const m = session.measureProbePair(srcL, srcN);
       assert.ok(Number.isFinite(m.voltageDiff), `${sec.tpCode} probe diff must be finite`);
     }
+  }
+});
+
+test('Electrical Standards, Bilingual i18n, and Flexible Curriculum Manifest behave cleanly', () => {
+  try {
+    assert.equal(getActiveStandard().code, 'NF_C_15_100');
+    assert.equal(getConductorAmpacity(2.5), 20);
+    assert.equal(getCurveMagneticMultiplier('C'), 7.5);
+    assert.equal(classifyTemperatureByStandard(130), 'INSULATION_MELT');
+    assert.equal(classifyTemperatureByStandard(205), 'FIRE_HAZARD');
+
+    setActiveStandard('IEC_60364');
+    assert.equal(getActiveStandard().code, 'IEC_60364');
+    assert.equal(getConductorAmpacity(2.5), 21);
+
+    assert.equal(getCurrentLanguage(), 'ar');
+    assert.ok(t('status.lit').includes('مضيئة'));
+    assert.equal(toggleLanguage(), 'fr');
+    assert.ok(t('compliance.blue_phase_msg', { std: 'NF C 15-100' }).includes('neutre N'));
+
+    assert.equal(getCurriculumCount(), CURRICULUM_MANIFEST.length);
+    assert.ok(getCurriculumExercise(6)?.tpCode === 'TP 06');
+
+    // Verify dynamic anyOf equivalent-terminal rule matching in verifyGuidedTp
+    const eng = new FreeWorkshopEngine();
+    eng.loadPreset(TP_PRESETS[1], true);
+    const origReqs = TP_PRESETS[1].requiredTerminals;
+    TP_PRESETS[1].requiredTerminals = [
+      { anyOf: ['mcb1__L_IN', 'nonexistent__alt'], hint: 'Equivalent terminal test' }
+    ];
+    try {
+      const check = verifyGuidedTp(1, eng, []);
+      assert.equal(check.passed, true);
+    } finally {
+      TP_PRESETS[1].requiredTerminals = origReqs;
+    }
+  } finally {
+    setActiveStandard('NF_C_15_100');
+    setCurrentLanguage('ar');
   }
 });

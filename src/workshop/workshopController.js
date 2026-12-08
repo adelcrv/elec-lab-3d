@@ -12,6 +12,7 @@ import {
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
 import { BOARD_LAYOUT, computeZoneFocusBox } from './boardLayout.js';
+import { t as i18n } from '../i18n/translations.js';
 import {
   playBlocked,
   playBreakerFlip,
@@ -198,19 +199,7 @@ export function createWorkshopController({
   }
 
   function getSuggestedFixAr(v) {
-    if (v?.fixAr) return v.fixAr;
-    if (!v?.id) return 'راجع التوصيلات ثم أعد المحاولة.';
-    if (v.id.startsWith('amp_')) return 'الحل المقترح: المس السلك ثم اختر مقطعاً أكبر (2.5mm² أو 4mm²) من الشريط السفلي.';
-    if (v.id.startsWith('col_')) return 'الحل المقترح: المس السلك وغيّر لونه للأحمر/البني للطور، واجعل الأزرق للمحايد N فقط.';
-    if (v.id.startsWith('loose_')) return 'الحل المقترح: اختر [🪛 مفك] واضغط على البرغي مع السحب يميناً لشده جيداً.';
-    if (v.id.startsWith('missing_jbox_splice')) return 'الحل المقترح: مرّر تغذية المصباح وراجعه عبر علبة تفرع (Wago) للالتزام بـ NF C 15-100.';
-    if (v.id.startsWith('no_pe_')) return 'الحل المقترح: اربط مربط الأرضي PE للمأخذ بموزع الأرضي الأخضر/الأصفر.';
-    if (v.id.startsWith('missing_local_switch')) return 'الحل المقترح: أدرج قاطعة إنارة أو مرحّل تحكم على الطور للتحكم المحلي بالمصباح.';
-    if (v.id.startsWith('mrev_')) return 'الحل المقترح: لعكس اتجاه الدوران اعكس توصيل طورين (مثل L2 و L3) في المحرك.';
-    if (v.id.startsWith('mploss_')) return 'الحل المقترح: تأكد من توصيل المرابط الثلاثة U1 و V1 و W1 بمخارج الكونتاكتور/القاطع.';
-    if (v.id.startsWith('p2p_')) return 'الحل المقترح: افصل السلك الذي يربط بين طورين مختلفين داخل علبة التفرع أو القواطع.';
-    if (v.id === 'rcd_ovl') return 'الحل المقترح: خفّف الأحمال أو استعمل قاطعاً تفاضلياً بعيار أعلى.';
-    return 'الحل المقترح: راجع مسار التوصيل في وضع التسليك.';
+    return v?.fixAr || i18n('compliance.default_fix');
   }
 
   function updateLockUI() {
@@ -428,7 +417,7 @@ export function createWorkshopController({
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'alert-close-btn';
-      closeBtn.setAttribute('aria-label', 'إغلاق التنبيه');
+      closeBtn.setAttribute('aria-label', i18n('alert.close_aria'));
       closeBtn.textContent = '✕';
       closeBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -469,12 +458,12 @@ export function createWorkshopController({
       const anyMotor = Object.values(t.motorRunning).some(Boolean);
       const anyLamp = Object.values(t.lampLitRatio).some((r) => r > 0.1);
       lampStatusEl.textContent = t.isTripped
-        ? 'الورشة: فصل حماية ⚡'
+        ? i18n('status.trip')
         : anyMotor
-          ? 'الورشة: المحرك يدور ⚙'
+          ? i18n('status.motor_running')
           : anyLamp
-            ? 'الورشة: الدارة مضيئة 💡'
-            : `الورشة الحرة • \u2066${t.supplyMode === 'three_400v' ? '400V 3~' : '230V 1~'}\u2069`;
+            ? i18n('status.lit')
+            : i18n(t.supplyMode === 'three_400v' ? 'status.ready_3p' : 'status.ready_1p');
     }
     if (mnaReadoutEl) {
       const hasMajorViolation = t.violations.some((item) => item.severity !== 'suggestion');

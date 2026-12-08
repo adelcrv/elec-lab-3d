@@ -6,6 +6,8 @@
  */
 
 import { getDeviceCapabilities, getDeviceKindsByCapability, getDeviceSpec } from './deviceRegistry.js';
+import { getActiveStandard } from '../standards/electricalStandards.js';
+import { t } from '../i18n/translations.js';
 
 function buildTopologyAdjacency(components, wires, getInternalBridgesForComponent) {
   const adj = new Map();
@@ -201,8 +203,8 @@ export const COMPLIANCE_RULES = [
             severity: 'error',
             wireIds: [w.id],
             termIds: [w.fromTerminalId, w.toTerminalId],
-            messageAr: `مقطع ${w.diameterMm2}mm² غير كافٍ للتيار (${bCurrent.toFixed(1)}A > ${maxA}A)`,
-            fixAr: `استبدل السلك بمقطع أكبر يناسب شدة التيار (مثل 2.5mm² للـ 16A/20A أو 6mm² للـ 32A).`
+            messageAr: t('compliance.ampacity_msg', { mm2: w.diameterMm2, current: bCurrent.toFixed(1), maxA }),
+            fixAr: t('compliance.ampacity_fix')
           });
         }
       }
@@ -223,8 +225,8 @@ export const COMPLIANCE_RULES = [
             severity: 'error',
             wireIds: touchingWires,
             termIds: [nodeId],
-            messageAr: 'خطر قصر بين الأطوار (400V)! راجع وصلات علب التفرع والقواطع.',
-            fixAr: 'تأكد من عزل كل طور (L1/L2/L3) داخل موصلات Wago مستقلة وعدم تلاقي طورين في نفس العقدة.'
+            messageAr: t('compliance.phase_short_msg'),
+            fixAr: t('compliance.phase_short_fix')
           });
           break;
         }
@@ -299,14 +301,16 @@ export const COMPLIANCE_RULES = [
           tTerm?.portKey?.startsWith('L') ||
           fTerm?.portKey === 'A1';
         if (w.color === 'BLUE' && onLivePort) {
+          const activeStd = getActiveStandard();
+          const stdLabel = activeStd.displayName || activeStd.code;
           issues.push({
             id: `col_${w.id}`,
             ruleId: 'blue_on_phase',
             severity: 'non_conforme',
             wireIds: [w.id],
             termIds: [w.fromTerminalId, w.toTerminalId],
-            messageAr: 'تنبيه NF C 15-100: اللون الأزرق مخصص للمحايد N فقط',
-            fixAr: 'اسلك الطور باللون الأحمر أو البني أو الأسود، والراجع للإنارة بالبرتقالي أو البنفسجي.'
+            messageAr: t('compliance.blue_phase_msg', { std: stdLabel }),
+            fixAr: t('compliance.blue_phase_fix')
           });
         }
       }
@@ -352,14 +356,16 @@ export const COMPLIANCE_RULES = [
         if (!upstreamPath.reachedBreakerOrSupply) continue;
         const passedThroughJBox = upstreamPath.some((n) => getDeviceCapabilities(n.deviceType).isJBox);
         if (!passedThroughJBox) {
+          const activeStd = getActiveStandard();
+          const stdLabel = activeStd.displayName || activeStd.code;
           issues.push({
             id: `missing_jbox_splice_${dev.id}`,
             ruleId: 'missing_jbox_splice',
             severity: 'non_conforme',
             wireIds: upstreamPath.wireIds,
             termIds: [lampL],
-            messageAr: 'التغذية وصلت مباشرة دون المرور بعلبة تفرع — مخالف لـ NF C 15-100 (يُشترط نقطة اتصال معلّمة وقابلة للفحص)',
-            fixAr: 'مرّر تغذية المصباح وراجعه عبر علبة تفرع (موصلات Wago) للالتزام بتوصيلات NF C 15-100.'
+            messageAr: t('compliance.missing_jbox_msg', { std: stdLabel }),
+            fixAr: t('compliance.missing_jbox_fix', { std: stdLabel })
           });
         }
       }
@@ -375,14 +381,16 @@ export const COMPLIANCE_RULES = [
         const lId = `${dev.id}__L`;
         const peId = `${dev.id}__PE`;
         if (graph.hasWire(lId) && !graph.hasWire(peId)) {
+          const activeStd = getActiveStandard();
+          const stdLabel = activeStd.displayName || activeStd.code;
           issues.push({
             id: `no_pe_${dev.id}`,
             ruleId: 'missing_earth_pe',
             severity: 'non_conforme',
             wireIds: [],
             termIds: [peId],
-            messageAr: `المأخذ (${dev.label || dev.id}) غير موصول بالأرضي PE — مخالف لـ NF C 15-100`,
-            fixAr: 'اربط مربط الأرضي للمأخذ بموزع الأرضي (الأخضر/الأصفر) عبر علبة التفرع أو مباشرة.'
+            messageAr: t('compliance.missing_pe_msg', { label: dev.label || dev.id, std: stdLabel }),
+            fixAr: t('compliance.missing_pe_fix')
           });
         }
       }
@@ -429,8 +437,8 @@ export const COMPLIANCE_RULES = [
             severity: 'suggestion',
             wireIds: upstreamPath.wireIds,
             termIds: [lampL],
-            messageAr: 'ممارسة مهنية مقترحة: يفضّل التحكم بالمصباح عبر قاطعة أو تيليريبتور/كونتاكتور بدل التغذية المباشرة.',
-            fixAr: 'أدرج قاطعة إنارة أو مرحّل تحكم على خط الطور لتسهيل التشغيل والالتزام بالتحكم المحلي.'
+            messageAr: t('compliance.missing_switch_msg'),
+            fixAr: t('compliance.missing_switch_fix')
           });
         }
       }

@@ -1,11 +1,16 @@
-// Guided Vocational Practical Works (TP 01 .. TP 06) — NF C 15-100 Residential Curriculum
+// Guided Vocational Practical Works (TP 01 .. TP N) — Standards & i18n Aware Curriculum
+import { getActiveStandard } from '../standards/electricalStandards.js';
+import { t } from '../i18n/translations.js';
 
 export const TP_PRESETS = {
   1: {
     id: 1,
     code: 'TP 01',
     parallelId: 'simple',
+    labReady: true,
+    ready: true,
     titleAr: 'إنارة بسيطة (Simple Allumage)',
+    subAr: 'Simple Allumage · قاطعة أحادية + علبة تفرع + مصباح',
     goalAr: 'وصّل القاطع 10A بعلبة التفرع، ومرّر الطور L للقاطعة والراجع البرتقالي للمصباح، والمحايد N للمصباح.',
     testHintAr: 'اضغط 👆 تشغيل ثم شغّل القاطعة لإضاءة المصباح.',
     components: [
@@ -40,7 +45,10 @@ export const TP_PRESETS = {
     id: 2,
     code: 'TP 02',
     parallelId: 'double',
+    labReady: true,
+    ready: true,
     titleAr: 'إنارة مزدوجة (Double Allumage)',
+    subAr: 'Double Allumage · قاطعة مزدوجة + مصباحان مستقلان',
     goalAr: 'غذِّ القاطعة المزدوجة بالطور المشترك L، ووصّل المخرج 1 للمصباح الأول والمخرج 2 للمصباح الثاني عبر علبة التفرع.',
     testHintAr: 'اضغط 👆 تشغيل وجرّب مفتاحَي القاطعة المزدوجة كلٌّ على حدة.',
     components: [
@@ -80,7 +88,10 @@ export const TP_PRESETS = {
     id: 3,
     code: 'TP 03',
     parallelId: 'two_way',
+    labReady: true,
+    ready: true,
     titleAr: 'ذهاب وإياب (Va-et-Vient)',
+    subAr: 'Va-et-Vient · التحكم بمصباح من مكانين (رواق / درج)',
     goalAr: 'وصّل الطور لمشترك القاطعة الأولى (L)، وسلكَي الممر (Navettes 1 و 2) عبر قطعتَي Wago في علبة التفرع إلى القاطعة الثانية، ومشترك الثانية للمصباح.',
     testHintAr: 'اضغط 👆 تشغيل وتأكد من إمكانية الإضاءة والإطفاء من أيٍّ من القاطعتين.',
     components: [
@@ -123,7 +134,10 @@ export const TP_PRESETS = {
     id: 4,
     code: 'TP 04',
     parallelId: 'bell',
+    labReady: false,
+    ready: true,
     titleAr: 'دارة جرس منزلي (Sonnerie 230V)',
+    subAr: 'Circuit Sonnerie · زر ضاغط لحظي + جرس رنان 230V~',
     goalAr: 'وصّل الطور L من القاطع 10A إلى زر الجرس الضاغط (13-14)، والراجع البرتقالي إلى الجرس 🔔 مع المحايد الأزرق N.',
     testHintAr: 'اضغط 👆 تشغيل ثم اضغط زر الجرس الضاغط لسماع الرنين اللحظي.',
     components: [
@@ -158,7 +172,10 @@ export const TP_PRESETS = {
     id: 5,
     code: 'TP 05',
     parallelId: 'timer',
+    labReady: false,
+    ready: true,
     titleAr: 'مؤقتة سلم (Minuterie 16A)',
+    subAr: 'Minuterie 16A · مؤقتة سلم أوتوماتيكية + ضاغط + مصباح',
     goalAr: 'غذِّ المؤقتة بـ L و N من القاطع 10A، وأرسل نبضة الضاغط إلى المربط B، ووصّل المخرج 4 بالمصباح عبر علبة التفرع.',
     testHintAr: 'اضغط 👆 تشغيل ثم اضغط الضاغط: سيضيء المصباح وينطفئ تلقائياً بعد انتهاء التوقيت!',
     components: [
@@ -200,7 +217,10 @@ export const TP_PRESETS = {
     id: 6,
     code: 'TP 06',
     parallelId: 'telerupteur',
+    labReady: false,
+    ready: true,
     titleAr: 'تيليريبتور CX³ + مأخذ أرضي 2P+T 16A',
+    subAr: 'Télérupteur CX³ + ضاغطان بالتوازي + مأخذ 16A بالأرضي PE',
     goalAr: 'أسّس دارتَين مستقلتين تحت التفاضلي: قاطع 10A للتيليريبتور بضاغطين على التفرع (1.5mm²)، وقاطع 16A لمأخذ 2P+T مؤرّض بـ PE (2.5mm²).',
     testHintAr: 'اضغط 👆 تشغيل: اختبر تبديل المصباح من كلا الضاغطين، وتغذية المأخذ 230V~ مع الأرضي.',
     components: [
@@ -251,6 +271,10 @@ export const TP_PRESETS = {
   }
 };
 
+export function getAllTpPresets() {
+  return Object.values(TP_PRESETS).sort((a, b) => Number(a.id) - Number(b.id));
+}
+
 export function getTpPreset(tpId) {
   return TP_PRESETS[Number(tpId)] ?? null;
 }
@@ -261,6 +285,8 @@ export function verifyGuidedTp(tpId, engine, complianceFindings = []) {
     return { passed: false, status: 'unknown', titleAr: 'تمرين غير معروف', detailAr: '' };
   }
 
+  const activeStd = getActiveStandard();
+  const stdLabel = activeStd.displayName || activeStd.code;
   const wires = engine.getWires();
   const connectedTerms = new Set();
   for (const w of wires) {
@@ -268,15 +294,23 @@ export function verifyGuidedTp(tpId, engine, complianceFindings = []) {
     connectedTerms.add(w.toTerminalId);
   }
 
-  const missing = (preset.requiredTerminals || []).filter((req) => !connectedTerms.has(req.term));
+  const reqs = preset.requiredTerminals || [];
+  const isReqSatisfied = (req) => {
+    if (Array.isArray(req.anyOf) && req.anyOf.length > 0) {
+      return req.anyOf.some((termId) => connectedTerms.has(termId));
+    }
+    return connectedTerms.has(req.term);
+  };
+
+  const missing = reqs.filter((req) => !isReqSatisfied(req));
   if (missing.length > 0) {
-    const doneCount = (preset.requiredTerminals?.length ?? 0) - missing.length;
-    const totalCount = preset.requiredTerminals?.length ?? 1;
+    const doneCount = reqs.length - missing.length;
+    const totalCount = Math.max(1, reqs.length);
     return {
       passed: false,
       status: 'incomplete',
-      missingTermId: missing[0].term,
-      titleAr: `⏳ التركيب غير مكتمل (${doneCount}/${totalCount} نقاط موصولة)`,
+      missingTermId: missing[0].term ?? missing[0].anyOf?.[0],
+      titleAr: t('tp.incomplete', { done: doneCount, total: totalCount }),
       detailAr: missing[0].hint
     };
   }
@@ -286,7 +320,7 @@ export function verifyGuidedTp(tpId, engine, complianceFindings = []) {
     return {
       passed: false,
       status: 'non_conforme',
-      titleAr: `⚠️ ملاحظة مطابقة NF C 15-100 (${blocking.length})`,
+      titleAr: t('tp.non_conforme', { std: stdLabel, count: blocking.length }),
       detailAr: `${blocking[0].messageAr} — ${blocking[0].fixAr || ''}`
     };
   }
@@ -294,7 +328,7 @@ export function verifyGuidedTp(tpId, engine, complianceFindings = []) {
   return {
     passed: true,
     status: 'passed',
-    titleAr: `✅ أحسنت! ${preset.code} مكتمل ومطابق لـ NF C 15-100`,
+    titleAr: t('tp.passed', { code: preset.code, std: stdLabel }),
     detailAr: preset.testHintAr
   };
 }

@@ -3,6 +3,7 @@
              
              
                                       
+import { getActiveStandard } from '../../standards/electricalStandards.js';
 
 function isNodeConnectedToPe(circuit              , startNodeId         )          {
   if (!startNodeId || !circuit.nodes[startNodeId]) return false;
@@ -127,8 +128,9 @@ export function analyzeSafetyEvents(circuit              , simTimeSec        )  
     const vA = circuit.nodes[load.nodeA]?.voltageToEarth ?? 0;
     const vB = circuit.nodes[load.nodeB]?.voltageToEarth ?? 0;
 
-    // الحمل مطفأ عملياً لكن أحد طرفيه ما زال تحت الجهد (>= 50V) -> قاطع مركّب على المحايد بدل الطور!
-    if (anyBreakerClosed && load.operatingRatio < 0.05 && load.actualPowerW < 1 && (vA >= 50 || vB >= 50)) {
+    // الحمل مطفأ عملياً لكن أحد طرفيه ما زال تحت الجهد (>= safetyTouchVoltageLimitV) -> قاطع مركّب على المحايد بدل الطور!
+    const touchLimitV = getActiveStandard().safetyTouchVoltageLimitV;
+    if (anyBreakerClosed && load.operatingRatio < 0.05 && load.actualPowerW < 1 && (vA >= touchLimitV || vB >= touchLimitV)) {
       events.push({
         code: 'HAZARD_LIVE_AT_OFF_LOAD',
         severity: 'CRITICAL',

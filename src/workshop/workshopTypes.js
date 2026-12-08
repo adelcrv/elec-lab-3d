@@ -3,6 +3,7 @@
  */
 
 import { WORKSHOP_CATALOG, getCatalogItem } from './deviceRegistry.js';
+import { getActiveStandard } from '../standards/electricalStandards.js';
 
 export const DIN_TOTAL_SLOTS = 13;
 export const MAX_DIN_CIRCUIT_DEVICES = 8;
@@ -20,13 +21,7 @@ export const WIRE_COLOR_OPTIONS = [
   { color: 'GREY', labelAr: 'طور L3 (رمادي)', hex: 0x64748b, cssHex: '#64748b', role: 'L', industrial: true }
 ];
 
-export const WIRE_DIAMETER_OPTIONS = [
-  { mm2: 1.5, maxAmps: 16, radius3D: 1.15 },
-  { mm2: 2.5, maxAmps: 20, radius3D: 1.38 },
-  { mm2: 4, maxAmps: 25, radius3D: 1.65, industrial: true },
-  { mm2: 6, maxAmps: 32, radius3D: 1.95, industrial: true },
-  { mm2: 10, maxAmps: 45, radius3D: 2.32, industrial: true }
-];
+export const WIRE_DIAMETER_OPTIONS = getActiveStandard().conductors.map((c) => ({ ...c }));
 
 export { WORKSHOP_CATALOG, getCatalogItem };
 

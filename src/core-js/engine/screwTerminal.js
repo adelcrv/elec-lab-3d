@@ -1,23 +1,15 @@
                                                                                  
+import { classifyTemperatureByStandard } from '../../standards/electricalStandards.js';
 
 const MIN_CONTACT_RESISTANCE_OHM = 0.01;
 const MIN_HEAT_CAPACITY = 15;
 const DEFAULT_COOLING_COEFF = 0.4;
 
 /**
- * يصنّف الحالة الحرارية للمربط حسب العتبات المعيارية المحددة في العقد.
+ * يصنّف الحالة الحرارية للمربط حسب العتبات المعيارية المحددة في المعيار النشط.
  */
 export function classifyThermalStatus(temperatureC        , isArcing = false)                {
-  if (isArcing || temperatureC >= 200) {
-    return 'FIRE_HAZARD';
-  }
-  if (temperatureC >= 120) {
-    return 'INSULATION_MELT';
-  }
-  if (temperatureC >= 70) {
-    return 'OVERHEAT';
-  }
-  return 'NORMAL';
+  return classifyTemperatureByStandard(temperatureC, isArcing)                 ;
 }
 
 /**

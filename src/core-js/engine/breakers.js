@@ -4,16 +4,13 @@
              
             
                                       
+import {
+  getActiveStandard,
+  getCurveMagneticMultiplier
+} from '../../standards/electricalStandards.js';
 
 function getMagneticMultiplier(curve              )         {
-  switch (curve) {
-    case 'B':
-      return 4.0;  // نطاق المنحنى B: 3–5 In
-    case 'C':
-      return 7.5;  // نطاق المنحنى C: 5–10 In
-    case 'D':
-      return 14.0; // نطاق المنحنى D: 10–20 In
-  }
+  return getCurveMagneticMultiplier(curve);
 }
 
 /**
@@ -52,7 +49,7 @@ export function evaluateMcbBreaker(
   }
 
   // 2) النموذج الحراري ثنائي المعدن (Bimetal I²t Overload)
-  const nonTripCurrentA = 1.13 * mcb.ratedCurrentIn;
+  const nonTripCurrentA = getActiveStandard().breakers.nonTripMultiplier * mcb.ratedCurrentIn;
   if (currentAbs > nonTripCurrentA) {
     const excessSq = currentAbs * currentAbs - nonTripCurrentA * nonTripCurrentA;
     mcb.thermalEnergyAccumulated += excessSq * dtSec;

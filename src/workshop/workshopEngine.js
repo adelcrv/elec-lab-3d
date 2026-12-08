@@ -18,9 +18,10 @@ import {
   WIRE_DIAMETER_OPTIONS
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
+import { getConductorAmpacity } from '../standards/electricalStandards.js';
 
 function ampacityForMm2(mm2) {
-  return WIRE_DIAMETER_OPTIONS.find((d) => d.mm2 === mm2)?.maxAmps ?? 16;
+  return getConductorAmpacity(mm2);
 }
 
 function toCoreWireColor(col) {
