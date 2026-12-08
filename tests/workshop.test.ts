@@ -39,6 +39,12 @@ import {
   setCurrentLanguage,
   toggleLanguage
 } from '../src/i18n/translations.js';
+import {
+  ASSETS_MANIFEST,
+  FINISH_PRESETS,
+  BOARD_FINISH_PRESETS,
+  getModelecTextureUrl
+} from '../src/config/assetsManifest.js';
 
 test('wireHopOvers injects semicircular bridges at planar crossings and strips cleanly', () => {
   const entries = [
@@ -287,4 +293,15 @@ test('Electrical Standards, Bilingual i18n, and Flexible Curriculum Manifest beh
     setActiveStandard('NF_C_15_100');
     setCurrentLanguage('ar');
   }
+});
+
+test('Centralized Assets Manifest exposes all CAD paths, Modelec presets, and atlas map cleanly', () => {
+  assert.ok(ASSETS_MANIFEST.breakerGeometryUrl.endsWith('.js'));
+  assert.equal(Object.keys(ASSETS_MANIFEST.models).length, 3);
+  assert.equal(ASSETS_MANIFEST.textures.modelecFiles.length, 6);
+  assert.equal(ASSETS_MANIFEST.atlas.size, 1024);
+  assert.ok(ASSETS_MANIFEST.atlas.rects.rcd_upper && ASSETS_MANIFEST.atlas.rects.mc_upper);
+  assert.equal(FINISH_PRESETS.length, 5);
+  assert.equal(BOARD_FINISH_PRESETS.length, 4);
+  assert.ok(getModelecTextureUrl('Modelec Matt White.jpg').includes('Modelec%20Matt%20White.jpg'));
 });

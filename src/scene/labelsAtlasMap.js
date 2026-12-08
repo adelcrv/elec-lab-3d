@@ -1,26 +1,11 @@
 import * as THREE from 'three';
+import { ASSETS_MANIFEST } from '../config/assetsManifest.js';
 
-const ATLAS_SIZE = 1024;
-
-const ATLAS_RECTS = {
-  mc_upper: { x: 0, y: 0, w: 1020, h: 210 },
-  mc_lower: { x: 0, y: 212, w: 1020, h: 338 },
-  rcd_upper: { x: 0, y: 554, w: 512, h: 180 },
-  rcd_lower: { x: 512, y: 554, w: 512, h: 210 },
-  sw_logo: { x: 0, y: 766, w: 256, h: 64 },
-  on_badge: { x: 256, y: 766, w: 256, h: 64 },
-  off_badge: { x: 512, y: 766, w: 256, h: 64 },
-  badge_L_red: { x: 0, y: 832, w: 128, h: 128 },
-  badge_L_orange: { x: 128, y: 832, w: 128, h: 128 },
-  badge_1_orange: { x: 256, y: 832, w: 128, h: 128 },
-  badge_2_purple: { x: 384, y: 832, w: 128, h: 128 },
-  badge_N_blue: { x: 512, y: 832, w: 128, h: 128 },
-  badge_N_box: { x: 640, y: 832, w: 128, h: 128 }
-};
+const { size: ATLAS_SIZE, paddingPx: ATLAS_PAD, rects: ATLAS_RECTS } = ASSETS_MANIFEST.atlas;
 
 export function getAtlasUVRect(key, flipY = true) {
   const { x, y, w, h } = ATLAS_RECTS[key];
-  const pad = 1;
+  const pad = ATLAS_PAD ?? 1;
   const u0 = (x + pad) / ATLAS_SIZE;
   const u1 = (x + w - pad) / ATLAS_SIZE;
   if (flipY) {

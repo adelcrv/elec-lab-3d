@@ -6,6 +6,8 @@
   "scripts": {
     "test": "node --test tests/simulation.test.ts tests/workshop.test.ts",
     "build:core": "node scripts/build-core-js.mjs",
-    "build:parallel": "node parallel-app/build.js"
+    "build:parallel": "node parallel-app/build.js",
+    "check:sync": "node scripts/check-sync.mjs",
+    "verify": "npm run check:sync && npm test"
   }
 }

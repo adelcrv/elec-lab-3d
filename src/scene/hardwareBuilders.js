@@ -13,9 +13,10 @@ import { addTriplanarUVs, createStadiumExtrudeGeo } from './prefabs/geometryUtil
 import { buildWorkboardRig } from './prefabs/workboardFactory.js';
 import { buildJBoxBoxEnclosure, createWago221Visual } from './prefabs/wagoAndJBoxFactory.js';
 import { buildE27LampRig } from './prefabs/fieldDevicesFactory.js';
+import { ASSETS_MANIFEST } from '../config/assetsManifest.js';
 
 const dracoLoader = new DRACOLoader();
-dracoLoader.setDecoderPath('https://unpkg.com/three@0.170.0/examples/jsm/libs/draco/gltf/');
+dracoLoader.setDecoderPath(ASSETS_MANIFEST.dracoDecoderPath);
 const driviaGltfLoader = new GLTFLoader();
 driviaGltfLoader.setDRACOLoader(dracoLoader);
 
@@ -434,9 +435,9 @@ export async function buildWallAndPanel({ scene, sec13CommonGroup, circuit2Group
   }
 
   const [boxGltf, plastronGltf, earthGltf] = await Promise.all([
-    driviaGltfLoader.loadAsync('./assets/models/drivia_box.glb'),
-    driviaGltfLoader.loadAsync('./assets/models/drivia_plastron.glb'),
-    driviaGltfLoader.loadAsync('./assets/models/drivia_earth_bar.glb')
+    driviaGltfLoader.loadAsync(ASSETS_MANIFEST.models.driviaBox),
+    driviaGltfLoader.loadAsync(ASSETS_MANIFEST.models.driviaPlastron),
+    driviaGltfLoader.loadAsync(ASSETS_MANIFEST.models.driviaEarthBar)
   ]);
 
   const driviaBoxWrap = wrapCadModelToThree(boxGltf.scene, 'drivia_box');
@@ -490,7 +491,7 @@ export async function buildBreakerAndRcd({ scene, matSys, addTerminalScrew, init
     chromeMat, redInsulMat, yellowGripMat
   } = matSys;
 
-  const res = await fetch('./disjoncteur_406771.js');
+  const res = await fetch(ASSETS_MANIFEST.breakerGeometryUrl);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
 

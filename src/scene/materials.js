@@ -1,19 +1,11 @@
 import * as THREE from 'three';
+import {
+  FINISH_PRESETS,
+  BOARD_FINISH_PRESETS,
+  getModelecTextureUrl
+} from '../config/assetsManifest.js';
 
-export const FINISH_PRESETS = [
-  { id: 'white',  label: 'أبيض مطفي',  file: 'Modelec Matt White.jpg',     color: 0xf8fafc, metal: 0.04, rough: 0.46, logo: '#64748b', shadow: 0xdbe0e6 },
-  { id: 'black',  label: 'أسود مطفي',  file: 'Modelec Matt Black.jpg',     color: 0x383c42, metal: 0.08, rough: 0.56, logo: '#e2e8f0', shadow: 0x1f2937 },
-  { id: 'nickel', label: 'نيكل مصقول', file: 'Modelec Brushed Nickel.jpg', color: 0xe2e8f0, metal: 0.82, rough: 0.28, logo: '#1e293b', shadow: 0x94a3b8 },
-  { id: 'brass',  label: 'نحاس مصقول', file: 'Modelec Brushed Brass.jpg',  color: 0xf5d07a, metal: 0.84, rough: 0.26, logo: '#3f2e12', shadow: 0x926c24 },
-  { id: 'gun',    label: 'فولاذي داكن', file: 'Modelec Gun Metal.jpg',      color: 0x9ca3af, metal: 0.78, rough: 0.34, logo: '#f1f5f9', shadow: 0x374151 }
-];
-
-export const BOARD_FINISH_PRESETS = [
-  { id: 'dark_black',     label: 'أسود قاتم' },
-  { id: 'emerald_glass',  label: 'أخضر زمردي زجاجي' },
-  { id: 'orange',         label: 'برتقالي' },
-  { id: 'varnished_wood', label: 'بني خشبي مطلي بالبرنيق' }
-];
+export { FINISH_PRESETS, BOARD_FINISH_PRESETS };
 
 export function roundedRectShape(w, h, r) {
   const s = new THREE.Shape();
@@ -210,7 +202,7 @@ export function createMaterialSystem(renderer, opts = {}) {
   const texLoader = new THREE.TextureLoader();
 
   function loadModelecTex(file, repeatScale = 0.015, isColor = true) {
-    const t = texLoader.load('./textures/Modelec/' + encodeURIComponent(file));
+    const t = texLoader.load(getModelecTextureUrl(file));
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repeatScale, repeatScale);

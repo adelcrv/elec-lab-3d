@@ -39,6 +39,7 @@ import {
 import { buildWorkboardRig } from '../scene/prefabs/workboardFactory.js';
 import { buildJBoxBoxEnclosure, createWago221Visual } from '../scene/prefabs/wagoAndJBoxFactory.js';
 import { buildE27LampRig } from '../scene/prefabs/fieldDevicesFactory.js';
+import { ASSETS_MANIFEST } from '../config/assetsManifest.js';
 
 export async function buildWorkshopScene({ parentGroup, matSys }) {
   const isMobile = Boolean(matSys.isMobile);
@@ -48,20 +49,20 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const trackMat = (m) => { disposableMats.push(m); return m; };
 
   const texLoader = new THREE.TextureLoader();
-  const atlasTex = texLoader.load('./assets/textures/labels_atlas.png');
+  const atlasTex = texLoader.load(ASSETS_MANIFEST.textures.atlas);
   atlasTex.colorSpace = THREE.SRGBColorSpace;
   atlasTex.anisotropy = isMobile ? 2 : 4;
 
   const gltfLoader = new GLTFLoader();
   const dracoLoader = new DRACOLoader();
-  dracoLoader.setDecoderPath('https://unpkg.com/three@0.170.0/examples/jsm/libs/draco/gltf/');
+  dracoLoader.setDecoderPath(ASSETS_MANIFEST.dracoDecoderPath);
   gltfLoader.setDRACOLoader(dracoLoader);
 
   const [breakerRes, boxGltf, plastronGltf, earthGltf] = await Promise.all([
-    fetch('./disjoncteur_406771.js'),
-    gltfLoader.loadAsync('./assets/models/drivia_box.glb'),
-    gltfLoader.loadAsync('./assets/models/drivia_plastron.glb'),
-    gltfLoader.loadAsync('./assets/models/drivia_earth_bar.glb')
+    fetch(ASSETS_MANIFEST.breakerGeometryUrl),
+    gltfLoader.loadAsync(ASSETS_MANIFEST.models.driviaBox),
+    gltfLoader.loadAsync(ASSETS_MANIFEST.models.driviaPlastron),
+    gltfLoader.loadAsync(ASSETS_MANIFEST.models.driviaEarthBar)
   ]);
   if (!breakerRes.ok) throw new Error(`HTTP ${breakerRes.status}`);
   const breakerData = await breakerRes.json();
