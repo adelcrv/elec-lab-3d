@@ -28,7 +28,8 @@ import {
   WIRE_COLOR_OPTIONS,
   WIRE_DIAMETER_OPTIONS
 } from './workshopTypes.js';
-import { getDeviceSpec } from './deviceRegistry.js';
+import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
+import { BOARD_LAYOUT, getMainsSupplySpec } from './boardLayout.js';
 
 function addTriplanarUVs(geo) {
   const posAttr = geo.attributes.position;
@@ -82,22 +83,25 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const breakerData = await breakerRes.json();
 
   const rigRoot = new THREE.Group();
-  rigRoot.position.set(0, -42, 10);
+  rigRoot.position.set(...BOARD_LAYOUT.board.rigRootOffset);
   parentGroup.add(rigRoot);
 
-  // 1. Workboard (Platine) + 4 Corner Handles + 2 Side Scroll Sliders
+  // 1. Workboard (Platine) + 4 Corner Handles + 2 Side Scroll Sliders (derived from BOARD_LAYOUT)
   const workboardMeshes = [];
   const controlHandleHits = [];
+  const bl = BOARD_LAYOUT.board;
+  const hl = BOARD_LAYOUT.handles;
+  const rl = BOARD_LAYOUT.rails;
 
-  const boardGeo = trackGeo(new THREE.BoxGeometry(4, 680, 460));
+  const boardGeo = trackGeo(new THREE.BoxGeometry(bl.thicknessMm, bl.heightMm, bl.widthMm));
   addTriplanarUVs(boardGeo);
   const mainBoard = new THREE.Mesh(boardGeo, matSys.platineMat);
-  mainBoard.position.set(-42.5, 42, -10);
+  mainBoard.position.set(bl.backX, bl.centerY, bl.centerZ);
 
-  const trimGeo = trackGeo(new THREE.BoxGeometry(3, 692, 472));
+  const trimGeo = trackGeo(new THREE.BoxGeometry(bl.trimThicknessMm, bl.trimHeightMm, bl.trimWidthMm));
   addTriplanarUVs(trimGeo);
   const trimFrame = new THREE.Mesh(trimGeo, matSys.platineTrimMat);
-  trimFrame.position.set(-44.5, 42, -10);
+  trimFrame.position.set(bl.trimX, bl.centerY, bl.centerZ);
   rigRoot.add(trimFrame, mainBoard);
   workboardMeshes.push(trimFrame, mainBoard);
 
@@ -113,14 +117,9 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const cornerHitGeo = trackGeo(new THREE.CylinderGeometry(24, 24, 20, 14));
   cornerHitGeo.rotateZ(Math.PI / 2);
 
-  [
-    { id: 'rot_tl', y: 364, z: 204 },
-    { id: 'rot_tr', y: 364, z: -224 },
-    { id: 'rot_bl', y: -280, z: 204 },
-    { id: 'rot_br', y: -280, z: -224 }
-  ].forEach(({ id, y, z }) => {
+  hl.corners.forEach(({ id, y, z }) => {
     const hGrp = new THREE.Group();
-    hGrp.position.set(-42.5, y, z);
+    hGrp.position.set(hl.x, y, z);
     const puck = new THREE.Mesh(puckGeo, handleBaseMat);
     const ringF = new THREE.Mesh(rotRingGeo, rotAccentMat);
     ringF.position.x = 4.2;
@@ -142,12 +141,9 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   arrowDownGeo.rotateX(Math.PI);
   const sideHitGeo = trackGeo(new THREE.BoxGeometry(26, 76, 32));
 
-  [
-    { id: 'scroll_left', z: 229 },
-    { id: 'scroll_right', z: -249 }
-  ].forEach(({ id, z }) => {
+  hl.scrolls.forEach(({ id, z }) => {
     const sGrp = new THREE.Group();
-    sGrp.position.set(-42.5, 42, z);
+    sGrp.position.set(hl.x, bl.centerY, z);
     const body = new THREE.Mesh(scrollBodyGeo, handleBaseMat);
     const bar = new THREE.Mesh(scrollBarGeo, scrollAccentMat);
     const up = new THREE.Mesh(arrowUpGeo, scrollAccentMat);
@@ -161,13 +157,13 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     controlHandleHits.push(hitM);
   });
 
-  const guideCircleGeo = trackGeo(new THREE.TorusGeometry(Math.hypot(322, 214), 1.3, 8, 72));
+  const guideCircleGeo = trackGeo(new THREE.TorusGeometry(hl.guideRadius, 1.3, 8, 72));
   guideCircleGeo.rotateY(Math.PI / 2);
   const rotationGuideCircle = new THREE.Mesh(
     guideCircleGeo,
     trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, depthWrite: false }))
   );
-  rotationGuideCircle.position.set(-37.5, 42, -10);
+  rotationGuideCircle.position.set(...hl.guidePos);
   rotationGuideCircle.visible = false;
   rigRoot.add(rotationGuideCircle);
 
@@ -176,23 +172,23 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   boltGeo.rotateZ(Math.PI / 2);
   const perfHoleGeo = trackGeo(new THREE.BoxGeometry(1.5, 6, 12));
   [FIELD_RAIL_1_Y, FIELD_RAIL_2_Y].forEach((ry) => {
-    const battenGeo = trackGeo(new THREE.BoxGeometry(11, 20, 405));
+    const battenGeo = trackGeo(new THREE.BoxGeometry(11, 20, rl.battenLengthMm));
     addTriplanarUVs(battenGeo);
     const batten = new THREE.Mesh(battenGeo, matSys.dinRailMat);
-    batten.position.set(-35, ry, BOARD_CENTER_Z);
+    batten.position.set(rl.battenX, ry, BOARD_CENTER_Z);
     rigRoot.add(batten);
     workboardMeshes.push(batten);
 
-    for (let z = -188; z <= 168; z += 22) {
+    for (let z = BOARD_CENTER_Z - 180; z <= BOARD_CENTER_Z + 176; z += 22) {
       const slot = new THREE.Mesh(perfHoleGeo, matSys.innerShadowMat);
-      slot.position.set(-29.2, ry, z);
+      slot.position.set(rl.battenSlotX, ry, z);
       rigRoot.add(slot);
       workboardMeshes.push(slot);
     }
 
-    [170, -190].forEach((rz) => {
+    [BOARD_CENTER_Z + 178, BOARD_CENTER_Z - 182].forEach((rz) => {
       const rb = new THREE.Mesh(boltGeo, matSys.screwMetalMat);
-      rb.position.set(-28.4, ry, rz);
+      rb.position.set(rl.battenBoltX, ry, rz);
       rigRoot.add(rb);
       workboardMeshes.push(rb);
     });
@@ -242,7 +238,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   }
 
   const tableauGroup = new THREE.Group();
-  tableauGroup.position.set(-38.7, 71.1, BOARD_CENTER_Z);
+  tableauGroup.position.set(-38.7, rl.driviaCenterY, BOARD_CENTER_Z);
   tableauGroup.scale.set(1, 1, 1.24);
   tableauGroup.add(wrapCadModelToThree(boxGltf.scene, 'drivia_box'));
 
@@ -255,68 +251,73 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   earthBarTemplate.add(earthBarRaw);
 
   const panelDoorGroup = new THREE.Group();
-  panelDoorGroup.position.set(101.7, 251.9, 0);
+  panelDoorGroup.position.set(...rl.driviaDoorPivot);
   const plastronWrap = wrapCadModelToThree(plastronGltf.scene, 'plastron');
-  plastronWrap.position.set(-101.7, -251.9, 0);
+  plastronWrap.position.set(-rl.driviaDoorPivot[0], -rl.driviaDoorPivot[1], -rl.driviaDoorPivot[2]);
   panelDoorGroup.add(plastronWrap);
   panelDoorGroup.visible = false;
   tableauGroup.add(panelDoorGroup);
   rigRoot.add(tableauGroup);
 
-  // 2b. Visible 230V~ 50Hz Mains Supply Entry Header Block (Boîtier d'arrivée L / N / PE)
+  // 2b. Dynamic Mains Supply Entry Header Block (adapts automatically to 230V 1~ and 400V 3~)
   const mainsSupplyGroup = new THREE.Group();
-  mainsSupplyGroup.position.set(14, 334, 108);
   const supplyBoxMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.25 }));
-  const supplyBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(34, 26, 88)), supplyBoxMat);
-  const supplyTrim = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(35.2, 4, 89.2)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 }))
-  );
-  supplyTrim.position.y = 11.5;
-  const supplyLed = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(2.3, 10, 8)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.4 }))
-  );
-  supplyLed.position.set(17.5, 4, 35);
-  mainsSupplyGroup.add(supplyBody, supplyTrim, supplyLed);
+  const supplyTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 }));
+  const supplyLedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.4 }));
+  const supplyLedGeo = trackGeo(new THREE.SphereGeometry(2.3, 10, 8));
+  const supplyGlandGeo = trackGeo(new THREE.CylinderGeometry(3.2, 3.6, 6, 12));
+  let builtSupplyMode = null;
 
-  (() => {
+  function ensureMainsSupplyHeader(supplyMode) {
+    if (builtSupplyMode === supplyMode) return;
+    builtSupplyMode = supplyMode;
+    while (mainsSupplyGroup.children.length > 0) {
+      const ch = mainsSupplyGroup.children[0];
+      mainsSupplyGroup.remove(ch);
+      if (ch.material?.map) ch.material.map.dispose();
+    }
+    const spec = getMainsSupplySpec(supplyMode);
+    mainsSupplyGroup.position.set(...spec.blockPos);
+    const [bx, by, bz] = spec.blockSize;
+    const supplyBody = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(bx, by, bz)), supplyBoxMat);
+    const supplyTrim = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(bx + 1.2, 4, bz + 1.2)), supplyTrimMat);
+    supplyTrim.position.y = 11.5;
+    const supplyLed = new THREE.Mesh(supplyLedGeo, supplyLedMat);
+    supplyLed.position.set(17.5, 4, bz * 0.5 - 9);
+    mainsSupplyGroup.add(supplyBody, supplyTrim, supplyLed);
+
     const c = document.createElement('canvas');
-    c.width = 256;
+    c.width = 280;
     c.height = 80;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, 256, 80);
+    ctx.fillRect(0, 0, 280, 80);
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 4;
-    ctx.strokeRect(3, 3, 250, 74);
+    ctx.strokeRect(3, 3, 274, 74);
     ctx.fillStyle = '#fbbf24';
     ctx.font = 'bold 21px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('⚡ مصدر التغذية 230V~', 128, 30);
+    ctx.fillText(spec.titleAr, 140, 30);
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 18px monospace';
-    ctx.fillText('N (أزرق) • L (أحمر) • PE', 128, 58);
+    ctx.font = 'bold 17px monospace';
+    ctx.fillText(spec.subtitleAr, 140, 58);
     const tex = new THREE.CanvasTexture(c);
-    const plateMat = trackMat(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
-    const plate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(78, 22)), plateMat);
+    const plateMat = trackDynMat(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    const plate = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(bz - 10, 22)), plateMat);
     plate.rotation.y = Math.PI / 2;
     plate.position.set(17.3, -1, -3);
     mainsSupplyGroup.add(plate);
-  })();
 
-  [
-    { dz: 19, dx: 4, hex: 0x2563eb },
-    { dz: 1, dx: 4, hex: 0xdc2626 },
-    { dz: -22, dx: -10, hex: 0x16a34a }
-  ].forEach((gl) => {
-    const gland = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(3.2, 3.6, 6, 12)),
-      trackMat(new THREE.MeshStandardMaterial({ color: gl.hex, roughness: 0.35 }))
-    );
-    gland.position.set(gl.dx, -15, gl.dz);
-    mainsSupplyGroup.add(gland);
-  });
+    spec.feeds.forEach((gl) => {
+      const gland = new THREE.Mesh(
+        supplyGlandGeo,
+        trackDynMat(new THREE.MeshStandardMaterial({ color: gl.hex, roughness: 0.35 }))
+      );
+      gland.position.set(gl.dx, -15, gl.dz);
+      mainsSupplyGroup.add(gland);
+    });
+  }
   rigRoot.add(mainsSupplyGroup);
 
   // 3. Pre-parse Real MCB CAD (`disjoncteur_406771.js`)
@@ -450,12 +451,12 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   );
 
   // Invisible board wiring plane inside rigRoot for exact custom waypoint placement
-  const wirePlaneGeo = trackGeo(new THREE.PlaneGeometry(520, 740));
+  const wirePlaneGeo = trackGeo(new THREE.PlaneGeometry(bl.widthMm + 60, bl.heightMm + 60));
   wirePlaneGeo.rotateY(Math.PI / 2);
   const wirePlaneFrontMesh = new THREE.Mesh(wirePlaneGeo, matSys.hitMat);
-  wirePlaneFrontMesh.position.set(-12, 42, -10);
+  wirePlaneFrontMesh.position.set(bl.wallPlaneX - 0.5, bl.centerY, bl.centerZ);
   const wirePlaneRearMesh = new THREE.Mesh(wirePlaneGeo, matSys.hitMat);
-  wirePlaneRearMesh.position.set(-49, 42, -10);
+  wirePlaneRearMesh.position.set(bl.backX - 6.5, bl.centerY, bl.centerZ);
   wirePlaneRearMesh.rotation.y = Math.PI;
   rigRoot.add(wirePlaneFrontMesh, wirePlaneRearMesh);
 
@@ -1786,36 +1787,25 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       screwHits.push(tHit);
     }
 
-    // Incoming 230V~ Mains Supply feed cables from Mains Supply Header Block into RCD & PE Busbar
-    const mainRcd = comps.find((c) => c.kind === 'rcd_main');
-    if (mainRcd) {
-      const nInTerm = terminals.find((t) => t.componentId === mainRcd.id && t.portKey === 'N_IN');
-      const lInTerm = terminals.find((t) => t.componentId === mainRcd.id && t.portKey === 'L_IN');
-      if (nInTerm) {
-        const nWp = engine.getTerminalWorldPos(nInTerm);
-        addChamferedOrthoWire(
-          [[18, 319, 127], [18, 268, 127], [nWp[0], 268, nWp[2]], nWp],
-          0x2563eb, 'BLUE', 1.65, null, false, false, null
-        );
-      }
-      if (lInTerm) {
-        const lWp = engine.getTerminalWorldPos(lInTerm);
-        addChamferedOrthoWire(
-          [[18, 319, 109], [18, 261, 109], [lWp[0], 261, lWp[2]], lWp],
-          0xdc2626, 'RED', 1.65, null, false, false, null
-        );
-      }
-    }
-    const mainPe = comps.find((c) => c.kind === 'busbar_pe');
-    if (mainPe) {
-      const pe1Term = terminals.find((t) => t.componentId === mainPe.id && t.portKey === 'PE_1');
-      if (pe1Term) {
-        const peWp = engine.getTerminalWorldPos(pe1Term);
-        addChamferedOrthoWire(
-          [[4, 319, 86], [peWp[0], 319, 86], [peWp[0], 264, 86], [peWp[0], 264, peWp[2]], peWp],
-          0x16a34a, 'GREEN_YELLOW', 1.65, null, false, false, null
-        );
-      }
+    // Incoming Mains Supply feed cables (dynamically routed for 230V 1~ and 400V 3~)
+    const supplyMode = engine.getSupplyMode();
+    ensureMainsSupplyHeader(supplyMode);
+    const mainsSpec = getMainsSupplySpec(supplyMode);
+    const mainRcd = comps.find((c) => getDeviceCapabilities(c.kind).isRcd);
+    const mainPe = comps.find((c) => getDeviceCapabilities(c.kind).isEarthBar);
+
+    for (const feed of mainsSpec.feeds) {
+      const targetComp = feed.isEarth ? mainPe : mainRcd;
+      if (!targetComp) continue;
+      const targetTerm = terminals.find((t) => t.componentId === targetComp.id && t.portKey === feed.portKey);
+      if (!targetTerm) continue;
+      const wp = engine.getTerminalWorldPos(targetTerm);
+      const startX = mainsSpec.blockPos[0] + feed.dx;
+      const startZ = mainsSpec.blockPos[2] + feed.dz;
+      const pathPts = feed.isEarth
+        ? [[startX, mainsSpec.entryY, startZ], [wp[0], mainsSpec.entryY, startZ], [wp[0], feed.bendY, startZ], [wp[0], feed.bendY, wp[2]], wp]
+        : [[startX, mainsSpec.entryY, startZ], [startX, feed.bendY, startZ], [wp[0], feed.bendY, wp[2]], wp];
+      addChamferedOrthoWire(pathPts, feed.hex, feed.color, 1.65, null, false, false, null);
     }
 
     // Clickable Front Pop-Out Terminal Badges for rear-terminal devices (zero board-flipping required)

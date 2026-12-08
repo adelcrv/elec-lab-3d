@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FreeWorkshopEngine } from './workshopEngine.js';
-import { buildLiveWirePreviewPoints, getFrontPopOutWorldPos, slideWireSegmentOrtho } from './workshopRouter.js';
+import { buildLiveWirePreviewPoints, getComponentWorldPos, getFrontPopOutWorldPos, slideWireSegmentOrtho } from './workshopRouter.js';
 import { buildWorkshopScene } from './workshopSceneBuilder.js';
 import { getTpPreset, verifyGuidedTp } from './tpPresets.js';
 import {
@@ -10,7 +10,8 @@ import {
   WIRE_DIAMETER_OPTIONS,
   WORKSHOP_CATALOG
 } from './workshopTypes.js';
-import { getDeviceCapabilities } from './deviceRegistry.js';
+import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
+import { BOARD_LAYOUT, computeZoneFocusBox } from './boardLayout.js';
 import {
   playBlocked,
   playBreakerFlip,
@@ -309,22 +310,17 @@ export function createWorkshopController({
     const isPortrait = camera.aspect < 0.78;
     const isMobileLand = renderer.domElement.clientWidth > renderer.domElement.clientHeight && innerHeight < 560;
     const pad = isMobileLand ? 1.48 : isPortrait ? 1.15 : 1.04;
-    let target;
-    let needH;
-    let needW;
-    if (view === 'din') {
-      target = new THREE.Vector3(24, isMobileLand ? 185 : 210, -2);
-      needH = 265 * pad;
-      needW = 265 * pad;
-    } else if (view === 'field') {
-      target = new THREE.Vector3(6, -68, -10);
-      needH = 340 * pad;
-      needW = 430 * pad;
-    } else {
-      target = new THREE.Vector3(0, isMobileLand ? -32 : 42, -10);
-      needH = 665 * pad;
-      needW = 470 * pad;
-    }
+    const focusBox = computeZoneFocusBox(
+      view,
+      engine?.getComponents?.() ?? [],
+      getComponentWorldPos,
+      getDeviceSpec,
+      isMobileLand,
+      BOARD_LAYOUT
+    );
+    const target = new THREE.Vector3(...focusBox.target);
+    const needH = focusBox.needH * pad;
+    const needW = focusBox.needW * pad;
     const dist = Math.max((needH / 2) / Math.tan(vFov / 2), (needW / 2) / Math.tan(hFov / 2));
     wsCamTarget.copy(target);
     wsCamPos.copy(target).addScaledVector(WS_CAM_DIR, dist);
@@ -415,7 +411,7 @@ export function createWorkshopController({
   function isViewingRear() {
     if (!sceneHandle) return false;
     _rigNormal.set(1, 0, 0).applyQuaternion(rigPivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
-    _rigCenter.set(0, 42, -10).applyMatrix4(rigPivot.matrixWorld);
+    _rigCenter.set(...BOARD_LAYOUT.board.rigCenter).applyMatrix4(rigPivot.matrixWorld);
     return camera.position.clone().sub(_rigCenter).dot(_rigNormal) < 0;
   }
 
@@ -1269,7 +1265,7 @@ export function createWorkshopController({
     if (!sceneHandle) return null;
     const rect = renderer.domElement.getBoundingClientRect();
     const isCoarse = window.matchMedia?.('(pointer: coarse)')?.matches;
-    _rigCenter.set(0, 42, -10).applyMatrix4(rigPivot.matrixWorld);
+    _rigCenter.set(...BOARD_LAYOUT.board.rigCenter).applyMatrix4(rigPivot.matrixWorld);
     const camDist = Math.max(40, camera.position.distanceTo(_rigCenter));
     const viewH = 2 * camDist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
     const pxPerMm = rect.height / Math.max(1, viewH);
@@ -1321,8 +1317,9 @@ export function createWorkshopController({
     if (!raycaster.ray.intersectPlane(_segDragPlane, _tmpVecA)) return null;
     sceneHandle.rigRoot.worldToLocal(_tmpVecA);
 
-    const clampY = Math.max(-272, Math.min(336, _tmpVecA.y));
-    const clampZ = Math.max(-224, Math.min(224, _tmpVecA.z));
+    const { minY, maxY, minZ, maxZ, frontPlaneYThreshold, frontPlaneDinX, frontPlaneWallX, rearPlaneX } = BOARD_LAYOUT.dragBounds;
+    const clampY = Math.max(minY, Math.min(maxY, _tmpVecA.y));
+    const clampZ = Math.max(minZ, Math.min(maxZ, _tmpVecA.z));
     let y = Math.round(clampY / 4) * 4;
     let z = Math.round(clampZ / 4) * 4;
     if (snapAnchor) {
@@ -1342,8 +1339,9 @@ export function createWorkshopController({
     sceneHandle.rigRoot.worldToLocal(_tmpVecA);
 
     const rearView = isViewingRear();
-    const clampY = Math.max(-272, Math.min(336, _tmpVecA.y));
-    const clampZ = Math.max(-224, Math.min(224, _tmpVecA.z));
+    const { minY, maxY, minZ, maxZ, frontPlaneYThreshold, frontPlaneDinX, frontPlaneWallX, rearPlaneX } = BOARD_LAYOUT.dragBounds;
+    const clampY = Math.max(minY, Math.min(maxY, _tmpVecA.y));
+    const clampZ = Math.max(minZ, Math.min(maxZ, _tmpVecA.z));
 
     let y = Math.round(clampY / 4) * 4;
     let z = Math.round(clampZ / 4) * 4;
@@ -1355,10 +1353,10 @@ export function createWorkshopController({
     const wireLayerX = anchorLocalPt
       ? anchorLocalPt[0]
       : rearView
-        ? -48
-        : y > 135
-          ? 24
-          : -12;
+        ? rearPlaneX
+        : y > frontPlaneYThreshold
+          ? frontPlaneDinX
+          : frontPlaneWallX;
     return [wireLayerX, y, z];
   }
 
@@ -1516,12 +1514,12 @@ export function createWorkshopController({
     if (hit.hitType === 'rotate' || hit.hitType === 'scroll') {
       controls.enabled = false;
       downPos = null;
-      _rigCenter.set(0, 42, -10).applyMatrix4(rigPivot.matrixWorld).project(camera);
+      _rigCenter.set(...BOARD_LAYOUT.board.rigCenter).applyMatrix4(rigPivot.matrixWorld).project(camera);
       const cx = (_rigCenter.x * 0.5 + 0.5) * renderer.domElement.clientWidth;
       const cy = (-_rigCenter.y * 0.5 + 0.5) * renderer.domElement.clientHeight;
       if (hit.hitType === 'rotate') {
         _rigNormal.set(1, 0, 0).applyQuaternion(rigPivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
-        const camSide = camera.position.clone().sub(new THREE.Vector3(0, 42, -10).applyMatrix4(rigPivot.matrixWorld)).dot(_rigNormal);
+        const camSide = camera.position.clone().sub(new THREE.Vector3(...BOARD_LAYOUT.board.rigCenter).applyMatrix4(rigPivot.matrixWorld)).dot(_rigNormal);
         sceneHandle.rotationGuideCircle.visible = true;
         hit.handle.accentMat.emissiveIntensity = 1.0;
         activeDrag = {
@@ -1644,7 +1642,11 @@ export function createWorkshopController({
     }
     if (activeDrag.kind === 'scroll') {
       const dyPx = e.clientY - activeDrag.startY;
-      rigPivot.position.y = THREE.MathUtils.clamp(activeDrag.startRigY - dyPx * activeDrag.unitsPerPx, -260, 260);
+      rigPivot.position.y = THREE.MathUtils.clamp(
+        activeDrag.startRigY - dyPx * activeDrag.unitsPerPx,
+        BOARD_LAYOUT.board.scrollClampY[0],
+        BOARD_LAYOUT.board.scrollClampY[1]
+      );
       markShadowDirty(110);
       return true;
     }

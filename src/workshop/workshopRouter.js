@@ -1,5 +1,6 @@
 import { DIN_TOTAL_SLOTS, FIELD_RAIL_SLOTS, getWireRadiusMm } from './workshopTypes.js';
 import { BOARD_LAYOUT_CONSTANTS, getDeviceSpec } from './deviceRegistry.js';
+import { BOARD_LAYOUT } from './boardLayout.js';
 import { injectSemicircularHopOvers, stripHopOverArcs } from '../core-js/engine/wireHopOvers.js';
 
 export const BOARD_CENTER_Z = BOARD_LAYOUT_CONSTANTS.BOARD_CENTER_Z;
@@ -29,9 +30,9 @@ export function getFieldSlotWorldPos(railIndex, slotIndex, slotWidth = 1, mountX
 }
 
 export function getEarthSlotWorldPos(slotIndex = 1) {
-  const zPositions = [50, BOARD_CENTER_Z, -66];
+  const zPositions = BOARD_LAYOUT.rails.earthZPositions;
   const idx = Math.max(0, Math.min(zPositions.length - 1, slotIndex));
-  return [-16, 285, zPositions[idx]];
+  return [BOARD_LAYOUT.rails.earthRailX, BOARD_LAYOUT.rails.earthRailY, zPositions[idx]];
 }
 
 export function getComponentWorldPos(comp, allComponents = []) {
@@ -205,11 +206,11 @@ export function selectJBoxGrommet(comp, allComponents, targetPos, preferredGromm
 }
 
 export function getWallPlaneX(_role, _laneOffsetMm = 0) {
-  return -11.5;
+  return BOARD_LAYOUT.board.wallPlaneX;
 }
 
 export function getRearChannelX(allDinBoxes = []) {
-  const dinBoxes = (allDinBoxes || []).filter((b) => b.minY >= 105 && b.minX > -5 && b.minX < 30);
+  const dinBoxes = (allDinBoxes || []).filter((b) => b.minY >= BOARD_LAYOUT.rails.dinZoneThresholdY && b.minX > -5 && b.minX < 30);
   if (dinBoxes.length === 0) return 3;
   const minXAcrossRow = Math.min(...dinBoxes.map((b) => b.minX));
   const SAFE_MARGIN = 5;
@@ -229,7 +230,7 @@ export function resolveChannel(term, comp, pos, role = 'L', laneOffsetMm = 0, di
     comp?.mountZone === 'earth_rail' ||
     comp?.mountZone === 'contactor_bottom' ||
     comp?.mountZone === 'contactor_top' ||
-    (pos && pos[1] > 95);
+    (pos && pos[1] > BOARD_LAYOUT.rails.dinZoneThresholdY);
   if (isDin) {
     return { kind: 'din_rear', x: getRearChannelX(dinBoxes) };
   }
@@ -340,10 +341,9 @@ function stepThroughJBoxGrommet(pts, termPos, exitDir, comp, allComponents, targ
 }
 
 const ROLE_PRIORITY = { PE: 0, N: 1, L1: 2, L2: 3, L3: 4, L: 2, COIL: 5, CONTACT: 5, SWITCHED_RETURN: 6 };
-const GROMMET_LANES = [-9.6, -3.2, 3.2, 9.6];
 const TRACK_PITCH = 7.5;
 const LANE_PITCH = 9.0;
-const BOARD_FRONT_X = -24.0;
+const BOARD_FRONT_X = BOARD_LAYOUT.board.frontSurfaceX;
 const EXIT_STUB_MM = 9;
 const APPROACH_STUB_MM = 9;
 
@@ -608,7 +608,7 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
     c?.mountZone === 'earth_rail' ||
     c?.mountZone === 'contactor_bottom' ||
     c?.mountZone === 'contactor_top' ||
-    p[1] > 95;
+    p[1] > BOARD_LAYOUT.rails.dinZoneThresholdY;
 
   const bothDin = isDinZone(fromComp, fromPos) && isDinZone(toComp, toPos);
 
@@ -619,24 +619,24 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
     const leadFrom = isAuxFrom ? 28 : 12 + (role === 'N' ? 4 : 0);
     const leadTo = isAuxTo ? 28 : 12 + (role === 'N' ? 4 : 0);
     const p1 = isAuxFrom
-      ? [fromPos[0], fromDir[1] >= 0 ? 248 : 148, fromPos[2]]
+      ? [fromPos[0], fromDir[1] >= 0 ? BOARD_LAYOUT.rails.dinAuxTopY : BOARD_LAYOUT.rails.dinAuxBotY, fromPos[2]]
       : [fromPos[0] + fromDir[0] * leadFrom, fromPos[1] + fromDir[1] * leadFrom, fromPos[2] + fromDir[2] * leadFrom];
     const pN1 = isAuxTo
-      ? [toPos[0], toDir[1] >= 0 ? 248 : 148, toPos[2]]
+      ? [toPos[0], toDir[1] >= 0 ? BOARD_LAYOUT.rails.dinAuxTopY : BOARD_LAYOUT.rails.dinAuxBotY, toPos[2]]
       : [toPos[0] + fromDir[0] * 0 + toDir[0] * leadTo, toPos[1] + toDir[1] * leadTo, toPos[2] + toDir[2] * leadTo];
     const pts = [fromPos, p1];
 
     const dinRearBaseX = getRearChannelX(obstacles ?? []);
     const ductRoleX = getBothDinDuctX(role, obstacles ?? []);
-    const topToTop = fromPos[1] >= 188 && toPos[1] >= 188;
-    const botToBot = fromPos[1] < 188 && toPos[1] < 188;
+    const topToTop = fromPos[1] >= BOARD_LAYOUT.rails.dinTopBotSplitY && toPos[1] >= BOARD_LAYOUT.rails.dinTopBotSplitY;
+    const botToBot = fromPos[1] < BOARD_LAYOUT.rails.dinTopBotSplitY && toPos[1] < BOARD_LAYOUT.rails.dinTopBotSplitY;
     const canUseFrontComb = ductRoleX === null && (topToTop || botToBot) && fromComp?.kind !== 'busbar_pe' && toComp?.kind !== 'busbar_pe' && !isAuxFrom && !isAuxTo;
 
     const rearLaneX = Math.max(-4, Math.min(7, (ductRoleX ?? dinRearBaseX) + laneOffsetMm * 0.15));
     const frontLaneX = Math.max(43, Math.min(58, 47.5 + laneOffsetMm * 0.15));
     const laneX = canUseFrontComb ? frontLaneX : rearLaneX;
 
-    const baseDinHorizY = topToTop ? 256 : 136;
+    const baseDinHorizY = topToTop ? BOARD_LAYOUT.rails.dinTopHorizY : BOARD_LAYOUT.rails.dinBotHorizY;
     const dinDirAB = Math.sign(pN1[2] - p1[2]) || 1;
     const dinNestSign = topToTop ? -1 : 1; // topToTop grows +Y upward; botToBot subtracts downward
     const dinRawScore =
@@ -654,9 +654,9 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
       : nextTrack(topToTop ? 'din_top' : 'din_bot') * TRACK_PITCH;
 
     const dinBotClearY = (() => {
-      const lowerDinBoxes = (obstacles ?? []).filter((b) => b.minY >= 90 && b.minX < 30);
-      const minY = lowerDinBoxes.length ? Math.min(...lowerDinBoxes.map((b) => b.minY)) : 156.5;
-      return Math.min(138, minY - 12);
+      const lowerDinBoxes = (obstacles ?? []).filter((b) => b.minY >= BOARD_LAYOUT.rails.dinZoneThresholdY - 5 && b.minX < 30);
+      const minY = lowerDinBoxes.length ? Math.min(...lowerDinBoxes.map((b) => b.minY)) : BOARD_LAYOUT.rails.dinRailY - 41.5;
+      return Math.min(BOARD_LAYOUT.rails.dinDefaultBotClearY, minY - 12);
     })();
 
     const trunk = [p1];
@@ -664,7 +664,7 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
       const occ = alloc?.getChannelOccupancy ? alloc.getChannelOccupancy(canUseFrontComb ? 'din_front_top' : 'din_rear_top') : [];
       const minIdx = occ.length ? Math.min(...occ.map((o) => o.laneIndex)) : 0;
       const stepUp = yLaneOffset - minIdx * LANE_PITCH;
-      const yRun = Math.max(254, p1[1], pN1[1]) + stepUp + Math.abs(laneOffsetMm) * 0.15;
+      const yRun = Math.max(BOARD_LAYOUT.rails.dinExitTopFloorY, p1[1], pN1[1]) + stepUp + Math.abs(laneOffsetMm) * 0.15;
       appendOrthoLeg(trunk, [laneX, p1[1], p1[2]]);
       appendOrthoLeg(trunk, [laneX, yRun, p1[2]]);
       appendOrthoLeg(trunk, [laneX, yRun, pN1[2]]);
@@ -682,7 +682,7 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
       const topLane = alloc?.allocChannelLane
         ? alloc.allocChannelLane('din_rear_top', p1[2], pN1[2], role, LANE_PITCH)
         : 0;
-      const yCarry = Math.max(252, p1[1], pN1[1]) + Math.abs(topLane);
+      const yCarry = Math.max(BOARD_LAYOUT.rails.dinExitTopFloorY - 2, p1[1], pN1[1]) + Math.abs(topLane);
       appendOrthoLeg(trunk, [laneX, p1[1], p1[2]]);
       if (bendFlip) {
         const botLane = alloc?.allocChannelLane
@@ -708,33 +708,37 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
   const startIsDin = isDinZone(fromComp, fromPos);
   const endIsDin = isDinZone(toComp, toPos);
 
+  const busbarY = BOARD_LAYOUT.rails.busbarAnchorY;
+  const dinTopFloor = BOARD_LAYOUT.rails.dinExitTopFloorY;
+  const dinBotCeil = BOARD_LAYOUT.rails.dinExitBotCeilY;
+
   const startAnchor = fromJBox
     ? fromJBox.outerAnchor
     : fromComp?.kind === 'busbar_pe'
-      ? [wallX, 262, fromPos[2]]
+      ? [wallX, busbarY, fromPos[2]]
       : startIsDin
-        ? [wallX, fromDir[1] > 0 ? Math.max(fromPos[1] + 16, 254) : Math.min(fromPos[1] - 14, 134), fromPos[2]]
+        ? [wallX, fromDir[1] > 0 ? Math.max(fromPos[1] + 16, dinTopFloor) : Math.min(fromPos[1] - 14, dinBotCeil), fromPos[2]]
         : [wallX, fromPos[1], fromPos[2]];
 
   const endAnchor = toJBox
     ? toJBox.outerAnchor
     : toComp?.kind === 'busbar_pe'
-      ? [wallX, 262, toPos[2]]
+      ? [wallX, busbarY, toPos[2]]
       : endIsDin
-        ? [wallX, toDir[1] > 0 ? Math.max(toPos[1] + 16, 254) : Math.min(toPos[1] - 14, 134), toPos[2]]
+        ? [wallX, toDir[1] > 0 ? Math.max(toPos[1] + 16, dinTopFloor) : Math.min(toPos[1] - 14, dinBotCeil), toPos[2]]
         : [wallX, toPos[1], toPos[2]];
 
   const headPts = [];
   if (fromJBox) {
     headPts.push(...fromJBox.seq);
   } else if (fromComp?.kind === 'busbar_pe') {
-    headPts.push(fromPos, [fromPos[0], 262, fromPos[2]], startAnchor);
+    headPts.push(fromPos, [fromPos[0], busbarY, fromPos[2]], startAnchor);
   } else if (startIsDin) {
-    const exitY = fromDir[1] > 0 ? Math.max(fromPos[1] + 16, 254) : Math.min(fromPos[1] - 14, 134);
+    const exitY = fromDir[1] > 0 ? Math.max(fromPos[1] + 16, dinTopFloor) : Math.min(fromPos[1] - 14, dinBotCeil);
     headPts.push(fromPos, [fromPos[0], exitY, fromPos[2]], startAnchor);
   } else {
     const wallTargetX = getWallPlaneX(role, laneOffsetMm);
-    const pull = fromPos[1] < -140 && fromComp?.kind === 'motor_3p' ? 14 : EXIT_STUB_MM;
+    const pull = fromPos[1] < BOARD_LAYOUT.rails.fieldRail2Y + 34 && fromComp?.kind === 'motor_3p' ? 14 : EXIT_STUB_MM;
     const p1 = ctx?.fromTerm?.isRear
       ? [Math.max(BOARD_FRONT_X, wallTargetX), fromPos[1], fromPos[2]]
       : addAlong(fromPos, fromDir, pull);
@@ -746,13 +750,13 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
   if (toJBox) {
     tailPts.push(...toJBox.seq);
   } else if (toComp?.kind === 'busbar_pe') {
-    tailPts.push(endAnchor, [toPos[0], 262, toPos[2]], toPos);
+    tailPts.push(endAnchor, [toPos[0], busbarY, toPos[2]], toPos);
   } else if (endIsDin) {
-    const enterY = toDir[1] > 0 ? Math.max(toPos[1] + 16, 254) : Math.min(toPos[1] - 14, 134);
+    const enterY = toDir[1] > 0 ? Math.max(toPos[1] + 16, dinTopFloor) : Math.min(toPos[1] - 14, dinBotCeil);
     tailPts.push(endAnchor, [toPos[0], enterY, toPos[2]], toPos);
   } else {
     const wallTargetX = getWallPlaneX(role, laneOffsetMm);
-    const pull = toPos[1] < -140 && toComp?.kind === 'motor_3p' ? 14 : APPROACH_STUB_MM;
+    const pull = toPos[1] < BOARD_LAYOUT.rails.fieldRail2Y + 34 && toComp?.kind === 'motor_3p' ? 14 : APPROACH_STUB_MM;
     const pN1 = ctx?.toTerm?.isRear
       ? [Math.max(BOARD_FRONT_X, wallTargetX), toPos[1], toPos[2]]
       : addAlong(toPos, toDir, pull);
@@ -765,15 +769,17 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
   const trunk = [startAnchor];
   const minAncY = Math.min(startAnchor[1], endAnchor[1]);
   const maxAncY = Math.max(startAnchor[1], endAnchor[1]);
+  const cCfg = BOARD_LAYOUT.corridors;
   const corridorBand =
-    minAncY >= 50
+    minAncY >= cCfg.wallHighEnterMinY
       ? 'wall_high'
-      : maxAncY <= -145
+      : maxAncY <= cCfg.wallLowEnterMaxY
         ? 'wall_low'
-        : minAncY >= -45 && maxAncY >= 95
+        : minAncY >= cCfg.wallHighCrossSpanMinY && maxAncY >= cCfg.wallHighCrossSpanMaxY
           ? 'wall_high'
           : 'wall_mid';
-  const baseCrossY = corridorBand === 'wall_high' ? 101 : corridorBand === 'wall_low' ? -232 : -112;
+  const bandCfg = corridorBand === 'wall_high' ? cCfg.wallHigh : corridorBand === 'wall_low' ? cCfg.wallLow : cCfg.wallMid;
+  const baseCrossY = bandCfg.baseY;
   const dirAB = Math.sign(endAnchor[2] - startAnchor[2]) || 1;
   const signA = Math.sign(startAnchor[1] - baseCrossY) || 1;
   const signB = Math.sign(endAnchor[1] - baseCrossY) || 1;
@@ -782,12 +788,7 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
   const horizLane = alloc?.allocChannelLane
     ? alloc.allocChannelLane(corridorBand, startAnchor[2], endAnchor[2], role, LANE_PITCH, wallNestScore)
     : ((nextTrack('wall_trunk') % 2 === 0 ? 1 : -1) * Math.ceil(nextTrack('wall_trunk') / 2)) * LANE_PITCH;
-  const crossY =
-    corridorBand === 'wall_low'
-      ? Math.max(-262, Math.min(-220, baseCrossY + horizLane))
-      : corridorBand === 'wall_high'
-        ? Math.max(74, Math.min(128, baseCrossY + horizLane))
-        : Math.max(-136, Math.min(-88, baseCrossY + horizLane));
+  const crossY = Math.max(bandCfg.minY, Math.min(bandCfg.maxY, baseCrossY + horizLane));
 
   const usesSideGrommet =
     (fromJBox && (fromJBox.grommetKey.startsWith('left_') || fromJBox.grommetKey.startsWith('right_'))) ||
@@ -975,10 +976,11 @@ export function slideWireSegmentOrtho(waypoints, rawSegIdx, deltaVec) {
   const ady = Math.abs(b[1] - a[1]);
   const adz = Math.abs(b[2] - a[2]);
 
+  const db = BOARD_LAYOUT.dragBounds;
   const clampPt = (p) => [
-    Math.max(-52, Math.min(72, Math.round(p[0] * 2) / 2)),
-    Math.max(-285, Math.min(345, Math.round(p[1] * 2) / 2)),
-    Math.max(-240, Math.min(240, Math.round(p[2] * 2) / 2))
+    Math.max(db.minX, Math.min(db.maxX, Math.round(p[0] * 2) / 2)),
+    Math.max(db.slideMinY, Math.min(db.slideMaxY, Math.round(p[1] * 2) / 2)),
+    Math.max(db.slideMinZ, Math.min(db.slideMaxZ, Math.round(p[2] * 2) / 2))
   ];
 
   // Move perpendicular to dominant axis of the dragged segment
@@ -1429,7 +1431,7 @@ export function routeAllWorkshopWires(wires, components, terminalsById, getTermi
   }
 
   // Pass 3: Inject crisp 3D semicircular hop-over bridges at every remaining wire crossing
-  injectSemicircularHopOvers(sortedWires);
+  injectSemicircularHopOvers(sortedWires, BOARD_LAYOUT.hopOvers);
 }
 
 function dedupeWaypoints(points) {

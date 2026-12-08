@@ -6,14 +6,16 @@
  * across all workshop devices so zero switch/if-else chains duplicate definitions.
  */
 
+import { BOARD_LAYOUT } from './boardLayout.js';
+
 export const BOARD_LAYOUT_CONSTANTS = Object.freeze({
-  DIN_RAIL_X: 43,
-  DIN_RAIL_Y: 198,
-  DIN_SLOT_PITCH_MM: 18,
-  FIELD_SLOT_PITCH_MM: 88,
-  FIELD_RAIL_1_Y: -8,
-  FIELD_RAIL_2_Y: -174,
-  BOARD_CENTER_Z: -8
+  DIN_RAIL_X: BOARD_LAYOUT.rails.dinRailX,
+  DIN_RAIL_Y: BOARD_LAYOUT.rails.dinRailY,
+  DIN_SLOT_PITCH_MM: BOARD_LAYOUT.rails.dinSlotPitchMm,
+  FIELD_SLOT_PITCH_MM: BOARD_LAYOUT.rails.fieldSlotPitchMm,
+  FIELD_RAIL_1_Y: BOARD_LAYOUT.rails.fieldRail1Y,
+  FIELD_RAIL_2_Y: BOARD_LAYOUT.rails.fieldRail2Y,
+  BOARD_CENTER_Z: BOARD_LAYOUT.rails.fieldCenterZ
 });
 
 export function rotY90(lx, ly, lz, scale = 1) {

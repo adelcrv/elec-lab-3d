@@ -7,6 +7,13 @@ import { FreeWorkshopEngine } from '../src/workshop/workshopEngine.js';
 import { TP_PRESETS, verifyGuidedTp } from '../src/workshop/tpPresets.js';
 import { WIRE_DIAMETER_OPTIONS, WORKSHOP_CATALOG, getWireRadiusMm } from '../src/workshop/workshopTypes.js';
 import { getDeviceSpec } from '../src/workshop/deviceRegistry.js';
+import {
+  BOARD_LAYOUT,
+  createBoardLayoutProfile,
+  getMainsSupplySpec,
+  computeZoneFocusBox
+} from '../src/workshop/boardLayout.js';
+import { getComponentWorldPos } from '../src/workshop/workshopRouter.js';
 
 test('wireHopOvers injects semicircular bridges at planar crossings and strips cleanly', () => {
   const entries = [
@@ -156,4 +163,33 @@ test('Device Registry is complete and consistent across all 27 catalog entries',
     assert.ok(Array.isArray(spec.terminals) && spec.terminals.length >= 2, `${item.kind} must define terminals`);
     assert.equal(typeof spec.mountX, 'number', `${item.kind} missing mountX`);
   }
+});
+
+test('Parametric Board Layout, dynamic 1~/3~ mains supply, and Box3 zone framing behave consistently', () => {
+  assert.equal(BOARD_LAYOUT.board.widthMm, 460);
+  assert.equal(BOARD_LAYOUT.board.heightMm, 680);
+
+  const custom = createBoardLayoutProfile({ boardWidthMm: 520, dinRailY: 220 });
+  assert.equal(custom.board.minZ, -270);
+  assert.equal(custom.board.maxZ, 250);
+  assert.equal(custom.rails.dinTopBotSplitY, 210);
+  assert.equal(custom.rails.busbarAnchorY, 262);
+
+  const singleSpec = getMainsSupplySpec('single_230v');
+  assert.equal(singleSpec.is3P, false);
+  assert.deepEqual(singleSpec.feeds.map((f) => f.key), ['N', 'L', 'PE']);
+
+  const threeSpec = getMainsSupplySpec('three_400v');
+  assert.equal(threeSpec.is3P, true);
+  assert.deepEqual(threeSpec.feeds.map((f) => f.key), ['N', 'L1', 'L2', 'L3', 'PE']);
+
+  const eng = new FreeWorkshopEngine();
+  eng.loadPreset(TP_PRESETS[3], true);
+  const comps = eng.getComponents();
+  const dinBox = computeZoneFocusBox('din', comps, getComponentWorldPos, getDeviceSpec, false, BOARD_LAYOUT);
+  const fieldBox = computeZoneFocusBox('field', comps, getComponentWorldPos, getDeviceSpec, false, BOARD_LAYOUT);
+  const allBox = computeZoneFocusBox('all', comps, getComponentWorldPos, getDeviceSpec, false, BOARD_LAYOUT);
+
+  assert.ok(dinBox.target[1] > fieldBox.target[1], 'DIN zone focus center Y must sit above field zone focus center Y');
+  assert.ok(allBox.needH > dinBox.needH && allBox.needH > fieldBox.needH, 'Full board framing must span taller than single zone');
 });
