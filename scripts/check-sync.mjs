@@ -58,7 +58,8 @@ const assetUrls = [
   ASSETS_MANIFEST.breakerGeometryUrl,
   ...Object.values(ASSETS_MANIFEST.models),
   ASSETS_MANIFEST.textures.atlas,
-  ...ASSETS_MANIFEST.textures.modelecFiles.map((f) => `${ASSETS_MANIFEST.textures.modelecBaseDir}${f}`)
+  ...ASSETS_MANIFEST.textures.modelecFiles.map((f) => `${ASSETS_MANIFEST.textures.modelecBaseDir}${f}`),
+  ...Object.values(ASSETS_MANIFEST.branding)
 ];
 
 for (const url of assetUrls) {

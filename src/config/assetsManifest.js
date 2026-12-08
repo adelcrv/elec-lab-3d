@@ -41,6 +41,10 @@ export const ASSETS_MANIFEST = Object.freeze({
       'Modelec Stabilized steel.jpg'
     ])
   }),
+  branding: Object.freeze({
+    cfpaLogo: './assets/branding/cfpa_logo.jpg',
+    sanaaCampaign: './assets/branding/sanaa_campaign.jpg'
+  }),
   atlas: Object.freeze({
     size: 1024,
     paddingPx: 1,

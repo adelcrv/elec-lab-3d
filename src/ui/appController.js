@@ -19,6 +19,7 @@ import {
 } from '../scene/hardwareBuilders.js';
 import { createWiringManager } from '../scene/wiringManager.js';
 import { CURRICULUM_SECTIONS } from './curriculumData.js';
+import { initBrandIntro } from './brandIntro.js';
 import { createWorkshopController } from '../workshop/workshopController.js';
 import {
   playBlocked,
@@ -38,6 +39,7 @@ function showError(msg) {
 
 export async function startApp() {
   try {
+    initBrandIntro();
     const isMobileTouch =
       Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
       (navigator.maxTouchPoints ?? 0) > 0 ||

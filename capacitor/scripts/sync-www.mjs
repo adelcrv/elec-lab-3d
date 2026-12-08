@@ -59,7 +59,7 @@ if (fs.existsSync(srcRoot)) {
     copyDir(path.join(srcRoot, entry.name), path.join(WWW_DIR, 'src', entry.name));
   }
 }
-for (const dir of ['assets/models', 'assets/textures']) {
+for (const dir of ['assets/models', 'assets/textures', 'assets/branding']) {
   const s = path.join(WEB_SOURCE, dir);
   if (fs.existsSync(s)) copyDir(s, path.join(WWW_DIR, dir));
 }
@@ -129,7 +129,8 @@ const capShimScript = `${capShimMarker}
     }
   </style>
   <script type="module">
-    window.Capacitor?.Plugins?.StatusBar?.setStyle({ style: 'DARK' }).catch(() => {});
+    const overlayOpen = document.getElementById('brandIntroOverlay')?.style.display === 'flex';
+    window.Capacitor?.Plugins?.StatusBar?.setStyle({ style: overlayOpen ? 'LIGHT' : 'DARK' }).catch(() => {});
     if (window.Capacitor?.Plugins?.Haptics) {
       document.addEventListener('pointerdown', (e) => {
         if (e.target.closest('button')) {

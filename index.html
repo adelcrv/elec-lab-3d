@@ -99,6 +99,7 @@
       <div class="drawer-section-grid">
         <button id="flowBtn" class="top-pill flow-on" type="button">⚡ إظهار التيار</button>
         <button id="meterBtn" class="top-pill" type="button">📟 ملتيمتر القياس</button>
+        <button id="aboutCenterBtn" class="top-pill" type="button">🏛️ التعريف بالمركز</button>
         <button id="lessonsBtn" type="button" style="display:none;">📚 التمارين (<span dir="ltr">1/6</span>)</button>
       </div>
     </div>
@@ -227,6 +228,65 @@
       </div>
     </div>
   </div>
+  <div id="brandIntroOverlay" role="dialog" aria-modal="true" aria-label="شاشة البداية والتعريف بمركز التكوين المهني" dir="rtl">
+    <div class="bi-shell">
+      <header class="bi-topbar">
+        <div class="bi-republic-pill">
+          <span class="bi-republic-dot" aria-hidden="true"></span>
+          <span>الجمهورية الجزائرية الديمقراطية الشعبية</span>
+        </div>
+        <button id="biSkipBtn" class="bi-skip-btn" type="button">تخطي</button>
+      </header>
+      <main id="biStage" class="bi-stage">
+        <div class="bi-pill bi-pill-green">
+          <span class="bi-pill-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 3 1 9l11 6 9-4.91V17h2V9L12 3Zm0 13.73L5 12.9V17c0 2.21 3.13 4 7 4s7-1.79 7-4v-4.1l-7 3.83Z"/></svg></span>
+          <span>وزارة التكوين والتعليم المهنيين</span>
+        </div>
+        <div class="bi-emblem-frame bi-frame-gold">
+          <img src="./assets/branding/cfpa_logo.jpg" alt="شعار مركز التكوين المهني والتمهين الشهيد براح محمد الحمامات تبسة" draggable="false" />
+        </div>
+        <div class="bi-caption">تحت رعاية مديرية التكوين المهني لولاية تبسة</div>
+        <div class="bi-info-card bi-card-blue">
+          <div class="bi-card-eyebrow">مركز التكوين المهني والتمهين</div>
+          <div class="bi-card-title bi-title-blue">الشهيد براح محمد - الحمامات</div>
+          <div class="bi-card-meta">بلدية الحمامات • ولاية تبسة</div>
+        </div>
+        <p class="bi-desc">صرح تكويني نموذجي رائد في تأهيل الكفاءات وتطوير المهارات التقنية والمهنية للشباب وفق أحدث المعايير.</p>
+      </main>
+      <footer class="bi-footer">
+        <div id="biDots" class="bi-dots" role="tablist" aria-label="مؤشر الصفحات">
+          <button type="button" class="bi-dot active" aria-label="الشاشة 1 من 3" aria-pressed="true"></button>
+          <button type="button" class="bi-dot" aria-label="الشاشة 2 من 3" aria-pressed="false"></button>
+          <button type="button" class="bi-dot" aria-label="الشاشة 3 من 3" aria-pressed="false"></button>
+        </div>
+        <div class="bi-actions">
+          <button id="biPrevBtn" class="bi-btn bi-btn-secondary" type="button" style="display:none;"></button>
+          <button id="biNextBtn" class="bi-btn bi-btn-primary bi-btn-blue" type="button">
+            <span>التالي</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </button>
+        </div>
+      </footer>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var el = document.getElementById('brandIntroOverlay');
+      if (!el) return;
+      var params = new URLSearchParams(window.location.search);
+      var skip = params.get('skipIntro') === '1';
+      var seen = false;
+      try { seen = sessionStorage.getItem('eleclab_brand_intro_seen_v1') === '1'; } catch (_) {}
+      if (skip || seen) {
+        el.style.display = 'none';
+        el.setAttribute('aria-hidden', 'true');
+      } else {
+        el.style.display = 'flex';
+        el.setAttribute('aria-hidden', 'false');
+        try { window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StatusBar && window.Capacitor.Plugins.StatusBar.setStyle({ style: 'LIGHT' }).catch(function () {}); } catch (_) {}
+      }
+    })();
+  </script>
   <div id="error"></div>
   <script>
     (function () {
@@ -245,6 +305,10 @@
         });
       });
     })();
+  </script>
+  <script type="module">
+    import { initBrandIntro } from './src/ui/brandIntro.js';
+    initBrandIntro();
   </script>
   <script type="module" src="./src/ui/appController.js"></script>
 </body>
