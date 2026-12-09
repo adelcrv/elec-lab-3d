@@ -60,7 +60,8 @@ export function buildComplianceGraph(state) {
     rmsCurrents = {},
     motorDirection = {},
     tightnessMap = {},
-    ampacityForMm2 = () => 16
+    ampacityForMm2 = () => 16,
+    enclosureMode = 'domestic'
   } = state;
 
   const compById = new Map(components.map((c) => [c.id, c]));
@@ -89,6 +90,7 @@ export function buildComplianceGraph(state) {
     motorDirection,
     tightnessMap,
     ampacityForMm2,
+    enclosureMode,
 
     devicesOfType(kindOrPrefix) {
       if (kindOrPrefix.endsWith('*')) {
@@ -197,10 +199,12 @@ export const COMPLIANCE_RULES = [
     severity: 'error',
     check(graph) {
       const issues = [];
+      const flaggedIds = new Set();
       for (const w of graph.wires) {
         const maxA = graph.ampacityForMm2(w.diameterMm2);
         const bCurrent = Math.abs(graph.rmsCurrents[w.id] ?? graph.snap?.circuit?.branches?.[w.id]?.current ?? 0);
         if (bCurrent > maxA) {
+          flaggedIds.add(w.id);
           issues.push({
             id: `amp_${w.id}`,
             ruleId: 'wire_ampacity',
@@ -212,6 +216,43 @@ export const COMPLIANCE_RULES = [
           });
         }
       }
+      // Breaker-to-wire cross-section coordination: check wires downstream of each MCB against its In rating
+      for (const mcb of graph.components.filter((c) => c.kind === 'mcb_1pn' || c.kind === 'mcb_3p')) {
+        const inA = mcb.ratingA || 16;
+        const outTerms = (mcb.terminals || []).filter((tm) => tm.portKey.endsWith('_OUT')).map((tm) => tm.id);
+        const visited = new Set(outTerms);
+        const q = [...outTerms];
+        while (q.length > 0) {
+          const cur = q.shift();
+          for (const edge of graph.adj.get(cur) ?? []) {
+            if (edge.kind === 'wire' && edge.wireId && !flaggedIds.has(edge.wireId)) {
+              const w = graph.wires.find((x) => x.id === edge.wireId);
+              if (w && w.role !== 'PE') {
+                const maxA = graph.ampacityForMm2(w.diameterMm2);
+                if (inA > maxA) {
+                  flaggedIds.add(w.id);
+                  issues.push({
+                    id: `amp_coord_${w.id}`,
+                    ruleId: 'wire_ampacity',
+                    severity: 'non_conforme',
+                    wireIds: [w.id],
+                    termIds: [w.fromTerminalId, w.toTerminalId],
+                    messageAr: t('compliance.ampacity_coord_msg', { inA, mm2: w.diameterMm2, maxA }),
+                    fixAr: t('compliance.ampacity_coord_fix', { maxA })
+                  });
+                }
+              }
+            }
+            if (!visited.has(edge.to)) {
+              const tMeta = graph.terminalsById.get(edge.to);
+              const nComp = tMeta ? graph.compById.get(tMeta.componentId) : null;
+              if (nComp && nComp.id !== mcb.id && BREAKER_SOURCE_KINDS.has(nComp.kind)) continue;
+              visited.add(edge.to);
+              q.push(edge.to);
+            }
+          }
+        }
+      }
       return issues;
     }
   },
@@ -220,19 +261,25 @@ export const COMPLIANCE_RULES = [
     severity: 'error',
     check(graph) {
       const issues = [];
+      const seenWires = new Set();
       for (const [nodeId, tags] of graph.phaseLabels.entries()) {
-        if ((tags.has('L1') && tags.has('L2')) || (tags.has('L2') && tags.has('L3')) || (tags.has('L1') && tags.has('L3'))) {
+        const p2p = (tags.has('L1') && tags.has('L2')) || (tags.has('L2') && tags.has('L3')) || (tags.has('L1') && tags.has('L3'));
+        const l2n = (tags.has('L1') || tags.has('L2') || tags.has('L3')) && tags.has('N');
+        if (p2p || l2n) {
           const touchingWires = graph.wiresOnTerm(nodeId).map((w) => w.id);
+          if (touchingWires.length === 0) continue;
+          const fresh = touchingWires.some((wid) => !seenWires.has(wid));
+          if (!fresh) continue;
+          touchingWires.forEach((wid) => seenWires.add(wid));
           issues.push({
             id: `p2p_${nodeId}`,
             ruleId: 'phase_short',
             severity: 'error',
             wireIds: touchingWires,
             termIds: [nodeId],
-            messageAr: t('compliance.phase_short_msg'),
+            messageAr: p2p ? t('compliance.phase_short_msg') : t('compliance.phase_short_ln_msg'),
             fixAr: t('compliance.phase_short_fix')
           });
-          break;
         }
       }
       return issues;
@@ -253,8 +300,8 @@ export const COMPLIANCE_RULES = [
           severity: 'error',
           wireIds: [...new Set(wireIds)],
           termIds,
-          messageAr: 'عطل فقدان طور في المحرك ثلاثي الطور — تأكد من توصيل U1/V1/W1!',
-          fixAr: 'افحص استمرارية الأطوار الثلاثة (L1 إلى U1، L2 إلى V1، L3 إلى W1) عبر الكونتاكتور والمرحل الحراري.'
+          messageAr: t('compliance.motor_phase_loss_msg'),
+          fixAr: t('compliance.motor_phase_loss_fix')
         });
       }
       return issues;
@@ -286,8 +333,8 @@ export const COMPLIANCE_RULES = [
           severity: 'error',
           wireIds: [...new Set(wireIds)],
           termIds,
-          messageAr: `حمل زائد على التفاضلي (${mainsI.toFixed(1)}A)`,
-          fixAr: 'وزّع الأحمال على قواطع فرعية مناسبة وتأكد من عدم وجود قصر بالدارة.'
+          messageAr: t('compliance.rcd_overload_msg', { current: mainsI.toFixed(1) }),
+          fixAr: t('compliance.rcd_overload_fix')
         }
       ];
     }
@@ -296,15 +343,15 @@ export const COMPLIANCE_RULES = [
     id: 'blue_on_phase',
     severity: 'non_conforme',
     check(graph) {
+      const LIVE_PORT_KEYS = new Set([
+        'COM', 'P1', 'P3', '1', 'NO13', 'NO53', 'NC61', 'NC95', 'NO97', 'X1', 'U1', 'V1', 'W1'
+      ]);
+      const isLivePort = (pk) => Boolean(pk && (pk.startsWith('L') || pk === 'A1' || LIVE_PORT_KEYS.has(pk)));
       const issues = [];
       for (const w of graph.wires) {
         const fTerm = graph.terminalsById.get(w.fromTerminalId);
         const tTerm = graph.terminalsById.get(w.toTerminalId);
-        const onLivePort =
-          fTerm?.portKey?.startsWith('L') ||
-          tTerm?.portKey?.startsWith('L') ||
-          fTerm?.portKey === 'A1';
-        if (w.color === 'BLUE' && onLivePort) {
+        if (w.color === 'BLUE' && (isLivePort(fTerm?.portKey) || isLivePort(tTerm?.portKey))) {
           const activeStd = getActiveStandard();
           const stdLabel = activeStd.displayName || activeStd.code;
           issues.push({
@@ -341,8 +388,8 @@ export const COMPLIANCE_RULES = [
           severity: 'non_conforme',
           wireIds: [w.id],
           termIds: badTerms,
-          messageAr: `مربط غير مشدود بالمفك VDE (${fTerm?.label ?? ''} أو ${tTerm?.label ?? ''})`,
-          fixAr: 'اختر أداة المفك (Tighten) واضغط على المربط المحدد لتثبيته جيداً.'
+          messageAr: t('compliance.loose_msg', { termA: fTerm?.label ?? '', termB: tTerm?.label ?? '' }),
+          fixAr: t('compliance.loose_fix')
         });
       }
       return issues;
@@ -356,7 +403,7 @@ export const COMPLIANCE_RULES = [
       for (const dev of getDeviceKindsByCapability('requiresJBoxSplice').flatMap((k) => graph.devicesOfType(k))) {
         const lampL = `${dev.id}__L`;
         if (!graph.hasWire(lampL)) continue;
-        const upstreamPath = graph.traceUpstream(lampL, { maxHops: 8 });
+        const upstreamPath = graph.traceUpstream(lampL, { maxHops: 16 });
         if (!upstreamPath.reachedBreakerOrSupply) continue;
         const passedThroughJBox = upstreamPath.some((n) => getDeviceCapabilities(n.deviceType).isJBox);
         if (!passedThroughJBox) {
@@ -381,10 +428,32 @@ export const COMPLIANCE_RULES = [
     severity: 'non_conforme',
     check(graph) {
       const issues = [];
+      const isConnectedToEarthBar = (startPeId) => {
+        if (!graph.hasWire(startPeId)) return false;
+        const visited = new Set([startPeId]);
+        const q = [startPeId];
+        while (q.length > 0) {
+          const cur = q.shift();
+          const tm = graph.terminalsById.get(cur);
+          const cp = tm ? graph.compById.get(tm.componentId) : null;
+          if (cp && (getDeviceCapabilities(cp.kind).isEarthBar || cur === 'mains__PE')) return true;
+          for (const edge of graph.adj.get(cur) ?? []) {
+            if (!visited.has(edge.to)) {
+              visited.add(edge.to);
+              q.push(edge.to);
+            }
+          }
+        }
+        return false;
+      };
       for (const dev of getDeviceKindsByCapability('requiresEarth').flatMap((k) => graph.devicesOfType(k))) {
-        const lId = `${dev.id}__L`;
+        const hasLiveFeed =
+          graph.hasWire(`${dev.id}__L`) ||
+          graph.hasWire(`${dev.id}__U1`) ||
+          graph.hasWire(`${dev.id}__V1`) ||
+          graph.hasWire(`${dev.id}__W1`);
         const peId = `${dev.id}__PE`;
-        if (graph.hasWire(lId) && !graph.hasWire(peId)) {
+        if (hasLiveFeed && !isConnectedToEarthBar(peId)) {
           const activeStd = getActiveStandard();
           const stdLabel = activeStd.displayName || activeStd.code;
           issues.push({
@@ -406,6 +475,8 @@ export const COMPLIANCE_RULES = [
     severity: 'non_conforme',
     check(graph) {
       const issues = [];
+      // Intentional 2-contactor forward/reverse circuits legitimately reverse motor phase sequence
+      if (graph.devicesOfType('contactor_3p').length >= 2) return issues;
       for (const [id, dir] of Object.entries(graph.motorDirection)) {
         if (dir !== 'reverse') continue;
         const termIds = [`${id}__U1`, `${id}__V1`, `${id}__W1`];
@@ -416,9 +487,100 @@ export const COMPLIANCE_RULES = [
           severity: 'non_conforme',
           wireIds: [...new Set(wireIds)],
           termIds,
-          messageAr: 'تنبيه: تعاكس طورين في المحرك — المحرك يدور في الاتجاه العكسي ↺',
-          fixAr: 'اعكس ترتيب سلكين من أسلاك التغذية (مثلاً V1 و W1) لاستعادة الدوران الأمامي.'
+          messageAr: t('compliance.motor_reverse_msg'),
+          fixAr: t('compliance.motor_reverse_fix')
         });
+      }
+      return issues;
+    }
+  },
+  {
+    id: 'industrial_lrd_and_interlock',
+    severity: 'non_conforme',
+    check(graph) {
+      const issues = [];
+      const lrdList = graph.devicesOfType('thermal_relay_lrd');
+      const contactors = graph.devicesOfType('contactor_3p');
+      const motors = graph.devicesOfType('motor_3p');
+      const motorWired = motors.some((m) => graph.hasWire(`${m.id}__U1`) || graph.hasWire(`${m.id}__V1`) || graph.hasWire(`${m.id}__W1`));
+
+      const hasPathWithoutCoils = (startTerm, targetPredicate) => {
+        if (!graph.adj.has(startTerm)) return false;
+        const visited = new Set([startTerm]);
+        const q = [startTerm];
+        while (q.length > 0) {
+          const cur = q.shift();
+          if (cur !== startTerm && targetPredicate(cur)) return true;
+          for (const edge of graph.adj.get(cur) ?? []) {
+            if (!visited.has(edge.to)) {
+              visited.add(edge.to);
+              q.push(edge.to);
+            }
+          }
+        }
+        return false;
+      };
+
+      if (motorWired && contactors.length > 0 && lrdList.length === 0) {
+        issues.push({
+          id: 'missing_lrd_device',
+          ruleId: 'industrial_lrd_and_interlock',
+          severity: 'non_conforme',
+          wireIds: [],
+          termIds: contactors.map((k) => `${k.id}__A1`),
+          messageAr: t('compliance.missing_lrd_msg'),
+          fixAr: t('compliance.missing_lrd_fix')
+        });
+      }
+
+      for (const lrd of lrdList) {
+        const lrdInSeries =
+          graph.hasWire(`${lrd.id}__NC95`) &&
+          graph.hasWire(`${lrd.id}__NC96`) &&
+          hasPathWithoutCoils(`${lrd.id}__NC96`, (tid) => contactors.some((k) => tid === `${k.id}__A1` || tid === `${k.id}__A2`));
+        if (motorWired && !lrdInSeries) {
+          issues.push({
+            id: `lrd_nc_${lrd.id}`,
+            ruleId: 'industrial_lrd_and_interlock',
+            severity: 'non_conforme',
+            wireIds: [],
+            termIds: [`${lrd.id}__NC95`, `${lrd.id}__NC96`],
+            messageAr: t('compliance.lrd_nc_msg', { label: lrd.label }),
+            fixAr: t('compliance.lrd_nc_fix')
+          });
+        }
+      }
+
+      if (contactors.length >= 2 && motorWired) {
+        const activeBoth = contactors.filter((k) => k.isClosed).length >= 2;
+        const auxNcBlocks = graph.devicesOfType('aux_1no_1nc');
+        const ncInterlockedCount = auxNcBlocks.filter(
+          (ax) =>
+            graph.hasWire(`${ax.id}__NC61`) &&
+            graph.hasWire(`${ax.id}__NC62`) &&
+            hasPathWithoutCoils(`${ax.id}__NC62`, (tid) => contactors.some((k) => k.id !== ax.attachedToId && tid === `${k.id}__A1`))
+        ).length;
+        if (activeBoth) {
+          issues.push({
+            id: 'dual_km_short',
+            ruleId: 'industrial_lrd_and_interlock',
+            severity: 'error',
+            wireIds: [],
+            termIds: contactors.map((k) => `${k.id}__A1`),
+            messageAr: t('compliance.dual_km_msg'),
+            fixAr: t('compliance.dual_km_fix')
+          });
+        } else if (ncInterlockedCount < 2) {
+          issues.push({
+            id: 'missing_km_interlock',
+            ruleId: 'industrial_lrd_and_interlock',
+            severity: 'non_conforme',
+            wireIds: [],
+            termIds: contactors.map((k) => `${k.id}__A1`),
+            messageAr: t('compliance.missing_interlock_msg'),
+            fixAr: t('compliance.missing_interlock_fix')
+          });
+        }
       }
       return issues;
     }
@@ -431,7 +593,7 @@ export const COMPLIANCE_RULES = [
       for (const lamp of getDeviceKindsByCapability('requiresLocalSwitch').flatMap((k) => graph.devicesOfType(k))) {
         const lampL = `${lamp.id}__L`;
         if (!graph.hasWire(lampL)) continue;
-        const upstreamPath = graph.traceUpstream(lampL, { maxHops: 8 });
+        const upstreamPath = graph.traceUpstream(lampL, { maxHops: 16 });
         if (!upstreamPath.reachedBreakerOrSupply) continue;
         const hasControlDevice = upstreamPath.some((n) => CONTROL_DEVICE_KINDS.has(n.deviceType));
         if (!hasControlDevice) {
@@ -453,7 +615,7 @@ export const COMPLIANCE_RULES = [
     id: 'wire_obstacle_penetration',
     severity: 'non_conforme',
     check(graph) {
-      const solidObstacles = buildComponentAABBs(graph.components, true);
+      const solidObstacles = buildComponentAABBs(graph.components, graph.enclosureMode !== 'industrial', graph.enclosureMode);
       const tracks = (graph.wires || [])
         .map((w) => {
           const pts = stripHopOverArcs(w.manualWaypoints || w.waypoints || w.orthoWaypoints || []);
@@ -503,20 +665,31 @@ export const COMPLIANCE_RULES = [
     severity: 'error',
     check(graph) {
       const issues = [];
-      const mainsLiveIds = ['mains__L', 'mains__L1', 'mains__L2', 'mains__L3'];
       const activeStd = getActiveStandard();
       const stdLabel = activeStd.displayName || activeStd.code;
+      const startRoots = ['mains__L', 'mains__L1', 'mains__L2', 'mains__L3'];
+      for (const rc of graph.components.filter((c) => getDeviceCapabilities(c.kind).isRcd)) {
+        if (rc.kind === 'rcd_4p') {
+          startRoots.push(`${rc.id}__L1_IN`, `${rc.id}__L2_IN`, `${rc.id}__L3_IN`, `${rc.id}__L1_OUT`, `${rc.id}__L2_OUT`, `${rc.id}__L3_OUT`);
+        } else {
+          startRoots.push(`${rc.id}__L_IN`, `${rc.id}__L_OUT`);
+        }
+      }
 
-      for (const mId of mainsLiveIds) {
+      for (const mId of startRoots) {
         if (!graph.adj?.has(mId)) continue;
+        const isRcdOut = mId.endsWith('_OUT');
         const visited = new Set([mId]);
-        const queue = [{ termId: mId, parentWireId: null }];
+        const queue = [{ termId: mId }];
         while (queue.length > 0) {
           const { termId } = queue.shift();
           const tMeta = graph.terminalsById.get(termId);
           const comp = tMeta ? graph.compById.get(tMeta.componentId) : null;
           if (comp && BREAKER_SOURCE_KINDS.has(comp.kind)) {
-            continue; // Protected cleanly behind breaker / RCD
+            const isMcb = comp.kind === 'mcb_1pn' || comp.kind === 'mcb_3p';
+            if (isMcb || (!isRcdOut && getDeviceCapabilities(comp.kind).isRcd && termId !== mId)) {
+              continue; // Protected behind MCB (or downstream RCD when checking mains)
+            }
           }
           if (comp) {
             const caps = getDeviceCapabilities(comp.kind);
@@ -535,9 +708,11 @@ export const COMPLIANCE_RULES = [
             }
           }
           for (const edge of graph.adj.get(termId) ?? []) {
+            // Do not cross internally backward through RCD poles when testing *_OUT taps
+            if (isRcdOut && edge.kind === 'internal' && comp && getDeviceCapabilities(comp.kind).isRcd) continue;
             if (!visited.has(edge.to)) {
               visited.add(edge.to);
-              queue.push({ termId: edge.to, parentWireId: edge.wireId });
+              queue.push({ termId: edge.to });
             }
           }
         }

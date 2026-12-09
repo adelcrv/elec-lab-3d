@@ -254,11 +254,14 @@ export function getMainsSupplySpec(supplyMode = 'single_230v', layout = BOARD_LA
  * Computes a clean framing target & dimensions dynamically from live mounted components' bounding box.
  */
 export function computeZoneFocusBox(zone, components, getWorldPos, getSpec, isMobileLand = false, layout = BOARD_LAYOUT) {
+  const hasExternalMotor = (components || []).some(
+    (c) => getSpec(c?.kind)?.mountZone === 'motor_external' || c?.mountZone === 'motor_external'
+  );
   if (zone === 'all') {
     return {
-      target: [0, isMobileLand ? -32 : layout.board.centerY, layout.board.centerZ],
-      needH: layout.board.heightMm - 15,
-      needW: layout.board.widthMm + 10
+      target: [0, isMobileLand ? -42 : hasExternalMotor ? -85 : layout.board.centerY, layout.board.centerZ],
+      needH: hasExternalMotor ? layout.board.heightMm + 460 : layout.board.heightMm - 15,
+      needW: layout.board.widthMm + (hasExternalMotor ? 80 : 10)
     };
   }
 
@@ -310,4 +313,30 @@ export function computeZoneFocusBox(zone, components, getWorldPos, getSpec, isMo
     needH: spanH,
     needW: spanW
   };
+}
+
+/**
+ * Parametric dimensions for the dedicated IP65 Industrial Control Cabinet ("Armoire Industrielle")
+ * enclosing 3-phase power DIN rails, slotted cable trunking (goulottes), cable glands, and door/console controls.
+ */
+export function getIndustrialCabinetSpec(layout = BOARD_LAYOUT) {
+  const b = layout.board;
+  return Object.freeze({
+    widthMm: b.widthMm + 16,
+    heightMm: 640,
+    depthMm: 118,
+    backX: b.backX + 2,
+    frontX: b.backX + 120,
+    centerY: 75,
+    doorPivotY: 50,
+    centerZ: b.centerZ,
+    dinRailY: layout.rails.dinRailY,
+    earthRailY: layout.rails.earthRailY,
+    topGoulotteY: 258,
+    midGoulotteY: 86,
+    botGoulotteY: -232,
+    leftGoulotteZ: b.maxZ - 14,
+    rightGoulotteZ: b.minZ + 14,
+    hingeZ: b.maxZ + 6
+  });
 }

@@ -1,0 +1,27 @@
+{
+  "name": "صنعة 2 — المختبر الكهربائي 3D | CFPA الحمامات - تبسة",
+  "short_name": "صنعة 2 • 3D",
+  "description": "محاكي ومختبر تعليمي ثلاثي الأبعاد لتسليك اللوحات الكهربائية المنزلية والصناعية وفق المعيار الدولي NF C 15-100 — مركز التكوين المهني الشهيد براح محمد الحمامات، تبسة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./assets/branding/cfpa_logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/branding/sanaa_campaign.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

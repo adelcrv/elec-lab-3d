@@ -23,6 +23,11 @@ function collectOpenBreakerBranches(circuit: CircuitModel): Set<string> {
   for (const mcb of Object.values(circuit.mcbs)) {
     if (mcb.state !== 'CLOSED') {
       openBranches.add(mcb.phaseBranchId);
+      if (Array.isArray(mcb.extraPhaseBranchIds)) {
+        for (const bid of mcb.extraPhaseBranchIds) {
+          openBranches.add(bid);
+        }
+      }
       if (mcb.neutralBranchId) {
         openBranches.add(mcb.neutralBranchId);
       }
@@ -32,6 +37,11 @@ function collectOpenBreakerBranches(circuit: CircuitModel): Set<string> {
   for (const rcd of Object.values(circuit.rcds)) {
     if (rcd.state !== 'CLOSED') {
       openBranches.add(rcd.phaseBranchId);
+      if (Array.isArray(rcd.extraPhaseBranchIds)) {
+        for (const bid of rcd.extraPhaseBranchIds) {
+          openBranches.add(bid);
+        }
+      }
       openBranches.add(rcd.neutralBranchId);
     }
   }
@@ -39,7 +49,10 @@ function collectOpenBreakerBranches(circuit: CircuitModel): Set<string> {
   return openBranches;
 }
 
-function computeBranchResistance(branch: CircuitBranch, openBreakerBranches: Set<string>): number {
+function computeBranchResistance(
+  branch: CircuitBranch,
+  openBreakerBranches: Set<string>
+): number {
   if (openBreakerBranches.has(branch.id)) {
     return OPEN_CIRCUIT_RESISTANCE_OHM;
   }
@@ -236,10 +249,13 @@ export class ElectricalSimulationEngine {
         });
       }
 
-      // 2) تحضير أفرع الدائرة لمصفوفة MNA
+      // 2) تحضير أفرع الدائرة لمصفوفة MNA (أقطاب القواطع المفتوحة تُعامل كفجوة عزل حقيقية بلا تسرّب 115V)
       for (const br of Object.values(this.circuit.branches)) {
         const r = computeBranchResistance(br, openBreakerBranches);
         br.effectiveResistance = r;
+        if (openBreakerBranches.has(br.id)) {
+          continue;
+        }
         if (br.kind === 'VOLTAGE_SOURCE') {
           voltageSources.push(br);
         } else {

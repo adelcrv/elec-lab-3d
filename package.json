@@ -1,7 +1,7 @@
 {
-  "name": "nf-c15-100-3d-electrical-lab",
+  "name": "sanaa2-electrical-3d-lab",
   "version": "1.0.0",
-  "description": "Interactive 3D NF C 15-100 Architectural Electrical Engineering Simulator ready for Android Capacitor WebView",
+  "description": "Sanaa 2 (صنعة 2) — Interactive 3D & 2.5D NF C 15-100 Electrical Simulator (CFPA Hammamet Tebessa)",
   "type": "module",
   "scripts": {
     "test": "node --test tests/simulation.test.ts tests/workshop.test.ts",

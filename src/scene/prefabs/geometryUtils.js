@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../../../vendor/three/build/three.module.js';
 
 /**
  * Assigns world-aligned triplanar UV coordinates to planar/extruded box geometry
@@ -148,4 +148,132 @@ export function buildChamferedOrthoCurve(pts, { cornerRadius = 3.6 } = {}) {
   }
 
   return { curvePath, vectors, cornerCount, hopCount };
+}
+
+/**
+ * Merges static non-instanced meshes sharing material/shadow/attribute signature into one BufferGeometry,
+ * flipping triangle winding order automatically when mirrored transforms have negative determinant (RoverKit bl()).
+ */
+export function mergeGroupGeometriesWithMirror(meshes, invRoot) {
+  if (!meshes || meshes.length < 2) return null;
+  const firstGeo = meshes[0].geometry;
+  const hasNormal = Boolean(firstGeo.getAttribute('normal'));
+  const hasUv = Boolean(firstGeo.getAttribute('uv'));
+  const baked = [];
+  let totalVerts = 0;
+  const relMat = new THREE.Matrix4();
+
+  for (let i = 0; i < meshes.length; i++) {
+    relMat.multiplyMatrices(invRoot, meshes[i].matrixWorld);
+    const det = relMat.determinant();
+    if (Math.abs(det) < 1e-8) continue;
+    const src = meshes[i].geometry;
+    if (Boolean(src.getAttribute('normal')) !== hasNormal || Boolean(src.getAttribute('uv')) !== hasUv) continue;
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    const pos = g.getAttribute('position');
+    if (!pos || pos.count === 0) continue;
+
+    g.applyMatrix4(relMat);
+    if (det < 0) {
+      const pArr = g.getAttribute('position').array;
+      const nArr = hasNormal ? g.getAttribute('normal').array : null;
+      const uArr = hasUv ? g.getAttribute('uv').array : null;
+      for (let v = 0; v + 2 < pos.count; v += 3) {
+        const b3 = (v + 1) * 3;
+        const c3 = (v + 2) * 3;
+        for (let k = 0; k < 3; k++) {
+          const tmpP = pArr[b3 + k]; pArr[b3 + k] = pArr[c3 + k]; pArr[c3 + k] = tmpP;
+          if (nArr) {
+            const tmpN = nArr[b3 + k]; nArr[b3 + k] = nArr[c3 + k]; nArr[c3 + k] = tmpN;
+          }
+        }
+        if (uArr) {
+          const b2 = (v + 1) * 2;
+          const c2 = (v + 2) * 2;
+          for (let k = 0; k < 2; k++) {
+            const tmpU = uArr[b2 + k]; uArr[b2 + k] = uArr[c2 + k]; uArr[c2 + k] = tmpU;
+          }
+        }
+      }
+    }
+    totalVerts += pos.count;
+    baked.push({ srcMesh: meshes[i], geo: g, count: pos.count });
+  }
+  if (baked.length < 2 || totalVerts === 0) return null;
+
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = hasNormal ? new Float32Array(totalVerts * 3) : null;
+  const uvArr = hasUv ? new Float32Array(totalVerts * 2) : null;
+  let off3 = 0;
+  let off2 = 0;
+  for (let i = 0; i < baked.length; i++) {
+    const { geo, count } = baked[i];
+    posArr.set(geo.getAttribute('position').array.subarray(0, count * 3), off3);
+    if (normArr) normArr.set(geo.getAttribute('normal').array.subarray(0, count * 3), off3);
+    if (uvArr) uvArr.set(geo.getAttribute('uv').array.subarray(0, count * 2), off2);
+    off3 += count * 3;
+    off2 += count * 2;
+    geo.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  if (normArr) merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  if (uvArr) merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  merged.computeBoundingSphere();
+  return { merged, mergedMeshes: baked.map((b) => b.srcMesh) };
+}
+
+export function batchStaticGroup(rootGroup, excludeSet, allowRootHidden = false) {
+  if (!rootGroup) return 0;
+  rootGroup.updateMatrixWorld(true);
+  const invRoot = rootGroup.matrixWorld.clone().invert();
+  const buckets = new Map();
+  const walk = (obj) => {
+    if (!obj || excludeSet?.has(obj) || obj.userData?.noBatch) return;
+    if (!obj.visible && !(allowRootHidden && obj === rootGroup)) return;
+    if (obj.isInstancedMesh) return;
+    if (obj.isMesh) {
+      const mat = obj.material;
+      const g = obj.geometry;
+      if (
+        obj.visible &&
+        mat &&
+        !Array.isArray(mat) &&
+        mat.visible !== false &&
+        g &&
+        g.getAttribute('position')?.itemSize === 3 &&
+        (!g.morphAttributes || Object.keys(g.morphAttributes).length === 0)
+      ) {
+        const hasN = g.getAttribute('normal') ? 1 : 0;
+        const hasU = g.getAttribute('uv') ? 1 : 0;
+        const key = `${mat.uuid}|${obj.renderOrder}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasN}${hasU}`;
+        let list = buckets.get(key);
+        if (!list) { list = []; buckets.set(key, list); }
+        list.push(obj);
+      }
+    }
+    const ch = obj.children;
+    for (let i = 0; i < ch.length; i++) walk(ch[i]);
+  };
+  walk(rootGroup);
+
+  let mergedBatches = 0;
+  buckets.forEach((items) => {
+    if (items.length < 2) return;
+    const res = mergeGroupGeometriesWithMirror(items, invRoot);
+    if (!res) return;
+    const rep = items[0];
+    const batchMesh = new THREE.Mesh(res.merged, rep.material);
+    batchMesh.name = 'batched_static';
+    batchMesh.castShadow = rep.castShadow;
+    batchMesh.receiveShadow = rep.receiveShadow;
+    batchMesh.renderOrder = rep.renderOrder;
+    rootGroup.add(batchMesh);
+    for (let i = 0; i < res.mergedMeshes.length; i++) {
+      const m = res.mergedMeshes[i];
+      if (m.parent) m.parent.remove(m);
+    }
+    mergedBatches++;
+  });
+  return mergedBatches;
 }

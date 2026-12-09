@@ -2,6 +2,7 @@ import { createSimpleLightingCircuit } from '../core-js/circuits/simpleLightingC
 import { createDoubleLightingCircuit } from '../core-js/circuits/doubleLightingCircuit.js';
 import { createVaEtVientCircuit } from '../core-js/circuits/vaEtVientCircuit.js';
 import { BOARD_LAYOUT } from '../workshop/boardLayout.js';
+import { t } from '../i18n/translations.js';
 
 export const LAB_COMMON_PROBES = Object.freeze([
   { nodeId: 'n_src_L', label: 'تغذية L', pos: [53, 272, 13] },
@@ -72,29 +73,29 @@ export const LAB_CIRCUIT_REGISTRY = Object.freeze({
       const lampV = Math.abs((circuit.nodes.n_lamp_L?.voltage ?? 0) - (circuit.nodes.n_lamp_N?.voltage ?? 0));
       const totalI = lampBr ? Math.abs(lampBr.current) : 0;
       const totalW = lampBr && lampBr.kind === 'LOAD' ? lampBr.actualPowerW : 0;
-      const titlePrefix = 'مصباح الغرفة';
+      const title = t('lab.lamp_title');
 
       let statusText;
       if (lampLit) {
-        statusText = ratio < 0.9 ? `${titlePrefix}: إضاءة ضعيفة (${Math.round(ratio * 100)}%)` : `${titlePrefix}: مضيء 💡`;
+        statusText = ratio < 0.9 ? t('lab.dim', { title, pct: Math.round(ratio * 100) }) : t('lab.lit', { title });
       } else if (rcd?.state === 'TRIPPED') {
-        statusText = `${titlePrefix}: منطفئ (فصل التفاضلي 30mA ⚡)`;
+        statusText = t('lab.off_rcd_trip', { title });
       } else if (!rcdOn) {
-        statusText = `${titlePrefix}: منطفئ (التفاضلي مفصول)`;
+        statusText = t('lab.off_rcd_open', { title });
       } else if (mcb?.state === 'TRIPPED') {
         statusText = mcb.tripReason === 'MAGNETIC_SHORT_CIRCUIT'
-          ? `${titlePrefix}: منطفئ (فصل مغناطيسي - قصر!)`
-          : `${titlePrefix}: منطفئ (فصل حراري - حمل زائد!)`;
+          ? t('lab.off_mcb_short', { title })
+          : t('lab.off_mcb_therm', { title });
       } else if (!isOn) {
-        statusText = `${titlePrefix}: منطفئ (القاطع مفصول)`;
+        statusText = t('lab.off_mcb_open', { title });
       } else if (!allBreakerScrewsTight) {
-        statusText = `${titlePrefix}: منطفئ (برغي القاطع مفكوك)`;
+        statusText = t('lab.off_loose_breaker', { title });
       } else if (!allSwitchScrewsTight) {
-        statusText = `${titlePrefix}: منطفئ (برغي القاطعة مفكوك)`;
+        statusText = t('lab.off_loose_switch', { title });
       } else if (!allLampScrewsTight) {
-        statusText = `${titlePrefix}: منطفئ (برغي حامل المصباح مفكوك)`;
+        statusText = t('lab.off_loose_lamp', { title });
       } else {
-        statusText = `${titlePrefix}: منطفئ (قاطعة الإنارة مطفأة)`;
+        statusText = t('lab.off_switch', { title });
       }
 
       return { lampLit, lampV, totalI, totalW, statusText };
@@ -163,13 +164,14 @@ export const LAB_CIRCUIT_REGISTRY = Object.freeze({
       const totalI = (l1 ? Math.abs(l1.current) : 0) + (l2 ? Math.abs(l2.current) : 0);
       const totalW = (l1 && l1.kind === 'LOAD' ? l1.actualPowerW : 0) + (l2 && l2.kind === 'LOAD' ? l2.actualPowerW : 0);
 
+      const title = t('lab.double_title');
       let statusText;
-      if (lit1 && lit2) statusText = 'مزدوجة: المصباحان 1 و 2 مضيئان 💡💡';
-      else if (lit1) statusText = 'مزدوجة: المصباح 1 مضيء • 2 منطفئ 💡';
-      else if (lit2) statusText = 'مزدوجة: المصباح 2 مضيء • 1 منطفئ 💡';
-      else if (rcd?.state === 'TRIPPED') statusText = 'مزدوجة: منطفئ (فصل التفاضلي 30mA ⚡)';
-      else if (!rcdOn || !isOn) statusText = 'مزدوجة: منطفئ (القاطع أو التفاضلي مفصول)';
-      else statusText = 'مزدوجة: المصباحان منطفئان ○';
+      if (lit1 && lit2) statusText = t('lab.both_lit');
+      else if (lit1) statusText = t('lab.one_lit');
+      else if (lit2) statusText = t('lab.two_lit');
+      else if (rcd?.state === 'TRIPPED') statusText = t('lab.off_rcd_trip', { title });
+      else if (!rcdOn || !isOn) statusText = t('lab.off_mcb_open', { title });
+      else statusText = t('lab.both_off');
 
       return { lampLit, lampV, totalI, totalW, statusText };
     }
@@ -240,30 +242,29 @@ export const LAB_CIRCUIT_REGISTRY = Object.freeze({
       const lampV = Math.abs((circuit.nodes.n_lamp_L?.voltage ?? 0) - (circuit.nodes.n_lamp_N?.voltage ?? 0));
       const totalI = lampBr ? Math.abs(lampBr.current) : 0;
       const totalW = lampBr && lampBr.kind === 'LOAD' ? lampBr.actualPowerW : 0;
-      const titlePrefix = 'ذهاب وإياب';
+      const title = t('lab.vv_title');
 
       let statusText;
       if (lampLit) {
-        const viaLabel = wallSwitchOn ? ' (عبر ممر 1)' : ' (عبر ممر 2)';
-        statusText = ratio < 0.9 ? `${titlePrefix}: إضاءة ضعيفة (${Math.round(ratio * 100)}%)` : `${titlePrefix}: مضيء${viaLabel} 💡`;
+        statusText = ratio < 0.9 ? t('lab.dim', { title, pct: Math.round(ratio * 100) }) : t('lab.lit', { title });
       } else if (rcd?.state === 'TRIPPED') {
-        statusText = `${titlePrefix}: منطفئ (فصل التفاضلي 30mA ⚡)`;
+        statusText = t('lab.off_rcd_trip', { title });
       } else if (!rcdOn) {
-        statusText = `${titlePrefix}: منطفئ (التفاضلي مفصول)`;
+        statusText = t('lab.off_rcd_open', { title });
       } else if (mcb?.state === 'TRIPPED') {
         statusText = mcb.tripReason === 'MAGNETIC_SHORT_CIRCUIT'
-          ? `${titlePrefix}: منطفئ (فصل مغناطيسي - قصر!)`
-          : `${titlePrefix}: منطفئ (فصل حراري - حمل زائد!)`;
+          ? t('lab.off_mcb_short', { title })
+          : t('lab.off_mcb_therm', { title });
       } else if (!isOn) {
-        statusText = `${titlePrefix}: منطفئ (القاطع مفصول)`;
+        statusText = t('lab.off_mcb_open', { title });
       } else if (!allBreakerScrewsTight) {
-        statusText = `${titlePrefix}: منطفئ (برغي القاطع مفكوك)`;
+        statusText = t('lab.off_loose_breaker', { title });
       } else if (!allSwitchScrewsTight) {
-        statusText = `${titlePrefix}: منطفئ (برغي القاطعة مفكوك)`;
+        statusText = t('lab.off_loose_switch', { title });
       } else if (!allLampScrewsTight) {
-        statusText = `${titlePrefix}: منطفئ (برغي حامل المصباح مفكوك)`;
+        statusText = t('lab.off_loose_lamp', { title });
       } else {
-        statusText = `${titlePrefix}: منطفئ (القاطعتان في وضعين متعاكسين)`;
+        statusText = t('lab.vv_opp');
       }
 
       return { lampLit, lampV, totalI, totalW, statusText };

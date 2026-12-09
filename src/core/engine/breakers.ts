@@ -34,10 +34,14 @@ export function evaluateMcbBreaker(
     return;
   }
 
-  const phaseBranch = circuit.branches[mcb.phaseBranchId];
-  const currentAbs = phaseBranch ? Math.abs(phaseBranch.current) : 0;
-  if (!Number.isFinite(currentAbs)) {
-    return;
+  const poleIds = [mcb.phaseBranchId, ...(Array.isArray(mcb.extraPhaseBranchIds) ? mcb.extraPhaseBranchIds : [])];
+  let currentAbs = 0;
+  for (const bid of poleIds) {
+    const br = circuit.branches[bid];
+    if (br) {
+      if (!Number.isFinite(br.current)) return;
+      currentAbs = Math.max(currentAbs, Math.abs(br.current));
+    }
   }
 
   // 1) الفصل المغناطيسي الفوري (Short-Circuit Trip)

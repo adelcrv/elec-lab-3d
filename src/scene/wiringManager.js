@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { detectWirePointCollisions } from '../core-js/engine/pointTracer.js';
 import { injectSemicircularHopOvers } from '../core-js/engine/wireHopOvers.js';
 import { buildChamferedOrthoCurve } from './prefabs/geometryUtils.js';
+import { createSlerpWireMorph } from './wireSlerpAnimator.js';
 
 export const WIRE_COLORS = {
   BLUE_WIRE: 0x2563eb,
@@ -232,21 +233,24 @@ export function createWiringManager({ scene, sec13CommonGroup, circuit1Group, ci
       return wireGroup;
     }
 
+    let wireMesh = null;
     if (curvePath.curves.length > 0) {
       const totalLen = Math.max(1, curvePath.getLength());
       const segCount = matSys.isMobile
         ? Math.max(12, Math.min(140, Math.round(totalLen / 2.6) + cornerCount * 3 + hopCount * 16))
         : Math.max(16, Math.min(200, Math.round(totalLen / 2.0) + cornerCount * 5 + hopCount * 18));
       const radialSegs = matSys.isMobile ? 6 : 8;
-      const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curvePath, segCount, radius, radialSegs, false), mat);
+      wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curvePath, segCount, radius, radialSegs, false), mat);
       wireMesh.castShadow = true;
       wireMesh.receiveShadow = true;
+      wireMesh.userData.isWire = true;
       wireGroup.add(wireMesh);
     }
 
     parentGroup.add(wireGroup);
     let track = null;
     if (wireTag && curvePath.curves.length > 0) {
+      wireGroup.userData.noBatch = true;
       const len = Math.max(1, curvePath.getLength());
       const sampleCount = Math.max(12, Math.min(68, Math.round(len / 4.0)));
       const samples = curvePath
@@ -256,12 +260,17 @@ export function createWiringManager({ scene, sec13CommonGroup, circuit1Group, ci
         track = {
           id: `tr_${++trackSeq}`,
           wireTag,
+          colorHex,
           radiusMm: radius,
           len,
           samples,
           isBlue: colorHex === BLUE_WIRE,
           phases: [0, 0.5],
-          parentGroup
+          parentGroup,
+          wireGroup,
+          wireMesh,
+          origGeo: wireMesh?.geometry ?? null,
+          slerpMorph: null
         };
         wireTracks.push(track);
       }
@@ -322,6 +331,9 @@ export function createWiringManager({ scene, sec13CommonGroup, circuit1Group, ci
         const idx = wireTracks.indexOf(tr);
         if (idx >= 0) wireTracks.splice(idx, 1);
       }
+      spec.wireGroup.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
     }
     const pts = ptsOverride ?? computeRawWagoWirePts(spec);
     spec.wireGroup = addOrthoWire(pts, spec.colorHex, 1.25, 3.2, spec.parentGroup, spec.wireTag);
@@ -676,6 +688,101 @@ export function createWiringManager({ scene, sec13CommonGroup, circuit1Group, ci
     rebuildSectionWagoHops();
   }
 
+  const WIRE_TAG_NAMES = {
+    br_rcd_L: 'تغذية رئيسية الطور L (230V) → القاطع التفاضلي 30mA',
+    br_rcd_N: 'تغذية رئيسية المحايد N (أزرق) → القاطع التفاضلي 30mA',
+    br_rcd_to_mcb_L: 'جسر الخروج (الطور L): التفاضلي 30mA → القاطع الفرعي C10',
+    br_mains: 'تغذية رئيسية 230V → القاطع التفاضلي 30mA',
+    br_rcd_out: 'جسر الخروج: التفاضلي 30mA → القاطع الفرعي C10',
+    br_mcb_N: 'سلك المحايد N (أزرق) ← علبة التفرع WAGO',
+    br_phase_to_switch: 'سلك الطور L (أحمر) ← القاطعة',
+    br_return_1: 'راجع المصباح 1 (برتقالي)',
+    br_return_2: 'راجع المصباح 2 (بنفسجي)',
+    br_switched_return: 'راجع القاطعة 2 → المصباح',
+    br_navette_1: 'سلك الملاحة الأول (Navette 1)',
+    br_navette_2: 'سلك الملاحة الثاني (Navette 2)',
+    br_lamp: 'تغذية الراجع نحو المصباح',
+    br_lamp_1: 'تغذية الراجع نحو المصباح 1',
+    br_lamp_2: 'تغذية الراجع نحو المصباح 2',
+    br_lamp_neutral: 'عودة المحايد N من المصباح',
+    br_lamp1_neutral: 'عودة المحايد N من المصباح 1',
+    br_lamp2_neutral: 'عودة المحايد N من المصباح 2',
+    br_phase_to_vv1: 'الطور L ← مدخل L للقاطعة ذهاب وإياب 1'
+  };
+
+  let activeHighlightedTag = '';
+  const highlightMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.72,
+    roughness: 0.25,
+    metalness: 0.08
+  });
+
+  function getAssemblyWiresForSection(sectionId) {
+    const targetGrp = sectionId === 2 ? circuit2Group : sectionId === 3 ? circuit3Group : circuit1Group;
+    return wireTracks.filter(
+      (tr) => tr.wireGroup && (tr.parentGroup === scene || tr.parentGroup === sec13CommonGroup || tr.parentGroup === targetGrp)
+    );
+  }
+
+  function setWireHighlightByTag(wireTag = '') {
+    activeHighlightedTag = wireTag || '';
+    for (let i = 0; i < wireTracks.length; i++) {
+      const tr = wireTracks[i];
+      if (!tr.wireMesh) continue;
+      const hit = Boolean(activeHighlightedTag && tr.wireTag === activeHighlightedTag);
+      tr.wireMesh.material = hit ? highlightMat : getWireMat(tr.colorHex ?? RED_WIRE);
+    }
+  }
+
+  function applyAssemblyPlayback(sectionId, activeIdx, localProgress01) {
+    const list = getAssemblyWiresForSection(sectionId);
+    if (activeIdx < 0) {
+      // Restore all wires cleanly to native crisp TubeGeometry
+      for (let i = 0; i < wireTracks.length; i++) {
+        const tr = wireTracks[i];
+        if (!tr.wireGroup || !tr.wireMesh) continue;
+        tr.wireGroup.visible = true;
+        if (tr.origGeo && tr.wireMesh.geometry !== tr.origGeo) {
+          tr.wireMesh.geometry = tr.origGeo;
+        }
+      }
+      setWireHighlightByTag('');
+      return { total: list.length, activeTrack: null };
+    }
+
+    const clampedIdx = Math.max(0, Math.min(list.length - 1, activeIdx));
+    let activeTrack = null;
+    for (let i = 0; i < list.length; i++) {
+      const tr = list[i];
+      if (!tr.wireGroup || !tr.wireMesh) continue;
+      if (i < clampedIdx) {
+        tr.wireGroup.visible = true;
+        if (tr.origGeo && tr.wireMesh.geometry !== tr.origGeo) tr.wireMesh.geometry = tr.origGeo;
+        tr.wireMesh.material = getWireMat(tr.colorHex ?? RED_WIRE);
+      } else if (i === clampedIdx) {
+        tr.wireGroup.visible = true;
+        if (!tr.slerpMorph) {
+          tr.slerpMorph = createSlerpWireMorph(tr.samples, tr.radiusMm ?? 1.25, matSys.isMobile ? 6 : 8);
+        }
+        if (tr.slerpMorph) {
+          tr.slerpMorph.update(localProgress01);
+          tr.wireMesh.geometry = tr.slerpMorph.geo;
+        }
+        tr.wireMesh.material = highlightMat;
+        activeTrack = tr;
+      } else {
+        tr.wireGroup.visible = false;
+      }
+    }
+    return {
+      total: list.length,
+      activeTrack,
+      label: activeTrack ? (WIRE_TAG_NAMES[activeTrack.wireTag] || activeTrack.wireTag) : ''
+    };
+  }
+
   return {
     addGaineICTA,
     addOrthoWire,
@@ -686,6 +793,9 @@ export function createWiringManager({ scene, sec13CommonGroup, circuit1Group, ci
     getLastPointTrace: () => lastPointTrace,
     stepFlowPulses,
     clearBeads,
+    getAssemblyWiresForSection,
+    applyAssemblyPlayback,
+    setWireHighlightByTag,
     setupAllConduitsAndWires
   };
 }

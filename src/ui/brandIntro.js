@@ -54,11 +54,11 @@ const SLIDES = Object.freeze([
     visual: 'dual',
     headline: 'طُوِّر لصالح مركز التكوين المهني الشهيد براح محمد',
     subHeadline: 'بلدية الحمامات • ولاية تبسة — إنجاز طلبة قسم صنعة 2',
-    specialtyText: 'تخصص: كهرباء معمارية (<span dir="ltr">Électricité Bâtiment</span>)',
+    specialtyText: 'تخصص: كهرباء معمارية (<bdi dir="ltr">Électricité Bâtiment</bdi>)',
     cardTone: 'app',
-    cardTitle: 'مختبر ومحاكي الكهرباء ثلاثي الأبعاد (<span dir="ltr">ElecLab 3D</span>)',
+    cardTitle: 'مختبر ومحاكي الكهرباء ثلاثي الأبعاد (<bdi dir="rtl">صنعة 2</bdi> • <bdi dir="ltr">3D</bdi>)',
     description:
-      'مشروع تطبيقي رقمي متكامل وفق المعيار الدولي <span dir="ltr">NF C 15-100</span>، يجمع بين تصميم وتسليك اللوحات الكهربائية ثلاثية الأبعاد، والمخططات التفاعلية <span dir="ltr">2.5D</span>، ومحاكاة الدارات والاختبارات الفيزيائية.',
+      'مشروع تطبيقي رقمي متكامل وفق المعيار الدولي <bdi dir="ltr">NF C 15-100</bdi>، يجمع بين تصميم وتسليك اللوحات الكهربائية ثلاثية الأبعاد، والمخططات التفاعلية <bdi dir="ltr">2.5D</bdi>، ومحاكاة الدارات والاختبارات الفيزيائية.',
     nextLabel: 'دخول التطبيق • ابدأ الآن',
     nextTone: 'emerald',
     nextIcon: 'bolt'
@@ -206,12 +206,15 @@ export function initBrandIntro({ onDismiss } = {}) {
     }
   };
 
+  if (!overlay.hasAttribute('tabindex')) overlay.setAttribute('tabindex', '-1');
+
   const open = (startIdx = 0) => {
     currentIdx = Math.max(0, Math.min(SLIDES.length - 1, startIdx));
     render();
     overlay.style.display = 'flex';
     overlay.setAttribute('aria-hidden', 'false');
     setNativeStatusBarStyle('LIGHT');
+    try { overlay.focus({ preventScroll: true }); } catch (_) {}
   };
 
   const close = () => {
@@ -222,6 +225,8 @@ export function initBrandIntro({ onDismiss } = {}) {
     overlay.setAttribute('aria-hidden', 'true');
     setNativeStatusBarStyle('DARK');
     if (typeof onDismiss === 'function') onDismiss();
+    const fallbackFocus = document.getElementById('menuBtn') || document.getElementById('resetCamBtn');
+    try { fallbackFocus?.focus({ preventScroll: true }); } catch (_) {}
   };
 
   skipBtn?.addEventListener('click', close);
@@ -265,11 +270,11 @@ export function initBrandIntro({ onDismiss } = {}) {
       touchStartX = null;
       touchStartY = null;
       if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-      // In RTL, advancing moves toward the left (dx > 0 swipe advances RTL page or dx < 0; handle intuitive forward on right->left swipe too? Actually standard carousel in RTL advances on swipe left-to-right (+dx) or right-to-left (-dx); let's match natural Android ViewPager RTL: swipe right (dx > 0) = next, swipe left (dx < 0) = prev? Wait: ViewPager2 RTL puts Slide 2 to the LEFT of Slide 1, so finger swipes LEFT-TO-RIGHT (dx > 0) to reveal what's on the left!)
-      if (dx > 0 && currentIdx < SLIDES.length - 1) {
+      // In RTL, advancing visually toward the left matches finger swipe right-to-left (dx < 0) and ArrowLeft
+      if (dx < 0 && currentIdx < SLIDES.length - 1) {
         currentIdx += 1;
         render();
-      } else if (dx < 0 && currentIdx > 0) {
+      } else if (dx > 0 && currentIdx > 0) {
         currentIdx -= 1;
         render();
       }

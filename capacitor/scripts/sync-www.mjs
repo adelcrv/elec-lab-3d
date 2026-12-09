@@ -42,9 +42,11 @@ function walkFiles(dir, exts) {
   return out;
 }
 
-// 1. Copy root HTML & CAD asset files
+// 1. Copy root HTML, manifest & CAD asset files (exclude deprecated viewer.html)
+const staleViewer = path.join(WWW_DIR, 'viewer.html');
+if (fs.existsSync(staleViewer)) fs.rmSync(staleViewer, { force: true });
 const rootFiles = fs.readdirSync(WEB_SOURCE, { withFileTypes: true })
-  .filter((e) => e.isFile() && (e.name.endsWith('.html') || e.name === 'disjoncteur_406771.js'))
+  .filter((e) => e.isFile() && ((e.name.endsWith('.html') && e.name !== 'viewer.html') || e.name === 'disjoncteur_406771.js' || e.name === 'manifest.webmanifest'))
   .map((e) => e.name);
 
 for (const file of rootFiles) {
@@ -59,7 +61,7 @@ if (fs.existsSync(srcRoot)) {
     copyDir(path.join(srcRoot, entry.name), path.join(WWW_DIR, 'src', entry.name));
   }
 }
-for (const dir of ['assets/models', 'assets/textures', 'assets/branding', 'assets/edu']) {
+for (const dir of ['assets/models', 'assets/textures', 'assets/branding', 'assets/edu', 'assets/fonts']) {
   const s = path.join(WEB_SOURCE, dir);
   if (fs.existsSync(s)) copyDir(s, path.join(WWW_DIR, dir));
 }
@@ -77,7 +79,7 @@ for (const tex of deployedTextures) {
 // 2. Vendor Three.js locally so WebView runs 100% offline
 const vendorThree = path.join(WWW_DIR, 'vendor', 'three');
 fs.mkdirSync(path.join(vendorThree, 'build'), { recursive: true });
-for (const f of ['three.module.js', 'three.core.js']) {
+for (const f of ['three.module.js']) {
   const s = path.join(THREE_SRC, 'build', f);
   if (fs.existsSync(s)) fs.copyFileSync(s, path.join(vendorThree, 'build', f));
 }
@@ -86,6 +88,8 @@ const requiredJsmFiles = [
   'environments/RoomEnvironment.js',
   'loaders/GLTFLoader.js',
   'loaders/DRACOLoader.js',
+  'renderers/CSS2DRenderer.js',
+  'geometries/RoundedBoxGeometry.js',
   'utils/BufferGeometryUtils.js'
 ];
 for (const rel of requiredJsmFiles) {
@@ -129,7 +133,8 @@ const capShimScript = `${capShimMarker}
     }
   </style>
   <script type="module">
-    const overlayOpen = document.getElementById('brandIntroOverlay')?.style.display === 'flex';
+    const isLightMeta = document.querySelector('meta[name="theme-color"]')?.getAttribute('content') === '#f1f5f9';
+    const overlayOpen = isLightMeta || document.getElementById('brandIntroOverlay')?.style.display === 'flex';
     window.Capacitor?.Plugins?.StatusBar?.setStyle({ style: overlayOpen ? 'LIGHT' : 'DARK' }).catch(() => {});
     if (window.Capacitor?.Plugins?.Haptics) {
       document.addEventListener('pointerdown', (e) => {

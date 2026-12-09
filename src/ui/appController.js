@@ -18,16 +18,38 @@ import {
   buildLamps
 } from '../scene/hardwareBuilders.js';
 import { createWiringManager } from '../scene/wiringManager.js';
+import { batchStaticGroup } from '../scene/prefabs/geometryUtils.js';
+import {
+  createPrecisionGridFloor,
+  applySmallPartShadowCulling,
+  createOcclusionFader,
+  createLabXrayController
+} from '../scene/stageEffects.js';
+import {
+  createExplodedViewController,
+  createPinLabelsController
+} from '../scene/labStageFeatures.js';
+import { createProtectionFlowchart } from './protectionFlowchart.js';
+import {
+  animatePanelTransition,
+  applyDomTranslations,
+  cycleLanguage,
+  t as i18n
+} from '../i18n/translations.js';
 import { CURRICULUM_SECTIONS } from './curriculumData.js';
 import { initBrandIntro } from './brandIntro.js';
 import { initEduPortal } from '../edu/eduPortalController.js';
 import { createWorkshopController } from '../workshop/workshopController.js';
+import { getAllTpPresets } from '../workshop/tpPresets.js';
 import {
+  isSoundEnabled,
   playBlocked,
   playBreakerFlip,
   playFaultTrip,
   playRatchetTick,
-  playSnapClip
+  playSnapClip,
+  setContinuityBeep,
+  setSoundEnabled
 } from './haptics.js';
 
 function showError(msg) {
@@ -47,6 +69,17 @@ export async function startApp() {
       Boolean(window.Capacitor?.isNativePlatform?.());
     const maxDpr = isMobileTouch ? 1.15 : 1.5;
 
+    // Await critical technical fonts before synthesizing Canvas2D silkscreen/brand decals
+    if (document.fonts?.load) {
+      await Promise.race([
+        Promise.all([
+          document.fonts.load('700 40px Oswald'),
+          document.fonts.load('700 40px "JetBrains Mono"')
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 600))
+      ]).catch(() => {});
+    }
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x181c20);
 
@@ -55,7 +88,11 @@ export async function startApp() {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, maxDpr));
+    let dprScale = 1.0;
+    const applyRendererPixelRatio = () => {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr) * dprScale);
+    };
+    applyRendererPixelRatio();
     renderer.setSize(innerWidth, innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
@@ -154,8 +191,8 @@ export async function startApp() {
       initialLabel: labelInputEl.value
     });
     const {
-      leverGroup, lowerDecal, renderLowerCanvas,
-      rcdLeverPivot, rcdTestGroup, screwdriverGroup, PARK_POS, PARK_QUAT
+      breakerGroup, leverGroup, lowerDecal, renderLowerCanvas, mcbInternals,
+      rcdGroup, rcdLeverPivot, rcdTestGroup, rcdInternals, screwdriverGroup, PARK_POS, PARK_QUAT
     } = breakerSys;
 
     labelInputEl.addEventListener('input', (e) => {
@@ -165,9 +202,9 @@ export async function startApp() {
 
     const switchesSys = buildSwitches({ circuit1Group, circuit2Group, circuit3Group, matSys, addTerminalScrew });
     const {
-      rockerGroup, rockerIndicatorMat,
-      dblRocker1Group, dblRocker2Group, dblInd1Mat, dblInd2Mat,
-      vv1RockerGroup, vv1IndMat, vv2RockerGroup, vv2IndMat,
+      wallSwitchGroup, rockerGroup, rockerIndicatorMat,
+      wallDoubleSwitchGroup, dblRocker1Group, dblRocker2Group, dblInd1Mat, dblInd2Mat,
+      vv1Group, vv1RockerGroup, vv1IndMat, vv2Group, vv2RockerGroup, vv2IndMat,
       drawSwitchLogoCanvas, swLogoTex
     } = switchesSys;
 
@@ -261,112 +298,49 @@ export async function startApp() {
       lampSingle, lampDbl1, lampDbl2, lampVv
     });
 
-    // تفعيل الظلال الواقعية على كافة الأجسام الصلبة مع استثناء الزجاج الشفاف ونقاط اللمس
-    scene.traverse((obj) => {
-      if (obj.isMesh && obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        const isTransparentOrBasic = mats.some((m) => m.transparent || m.visible === false || m.isMeshBasicMaterial);
-        const skipMobileShadow = isMobileTouch && (obj.isInstancedMesh || obj.geometry?.type === 'TubeGeometry');
-        obj.castShadow = !isTransparentOrBasic && !skipMobileShadow;
-        obj.receiveShadow = !mats.some((m) => m.visible === false || m.isMeshBasicMaterial);
-      }
+    // تفعيل الظلال الواقعية مع قص ظلال القطع الصغيرة (r < 7.5mm) + شبكة fwidth الدقيقة وتلاشي العوائق
+    applySmallPartShadowCulling(scene, { minRadiusMm: 7.5, isMobile: isMobileTouch });
+
+    const precisionGridFloor = createPrecisionGridFloor({
+      y: -275,
+      minorStepMm: 50,
+      majorEvery: 4,
+      fadeRadiusMm: 1450
     });
+    scene.add(precisionGridFloor.mesh);
 
-    // دمج المجسمات الساكنة المتماثلة في الخامة لتخفيض Draw Calls على الهاتف
-    function mergeGroupGeometries(meshes, invRoot) {
-      const firstGeo = meshes[0].geometry;
-      const hasNormal = Boolean(firstGeo.getAttribute('normal'));
-      const hasUv = Boolean(firstGeo.getAttribute('uv'));
-      const baked = [];
-      let totalVerts = 0;
-      const relMat = new THREE.Matrix4();
-      for (let i = 0; i < meshes.length; i++) {
-        relMat.multiplyMatrices(invRoot, meshes[i].matrixWorld);
-        if (relMat.determinant() <= 0) continue;
-        const src = meshes[i].geometry;
-        if (Boolean(src.getAttribute('normal')) !== hasNormal || Boolean(src.getAttribute('uv')) !== hasUv) continue;
-        const g = src.index ? src.toNonIndexed() : src.clone();
-        if (!g.getAttribute('position')) continue;
-        g.applyMatrix4(relMat);
-        const pos = g.getAttribute('position');
-        totalVerts += pos.count;
-        baked.push({ srcMesh: meshes[i], geo: g, count: pos.count });
-      }
-      if (baked.length < 2 || totalVerts === 0) return null;
-      const posArr = new Float32Array(totalVerts * 3);
-      const normArr = hasNormal ? new Float32Array(totalVerts * 3) : null;
-      const uvArr = hasUv ? new Float32Array(totalVerts * 2) : null;
-      let off3 = 0;
-      let off2 = 0;
-      for (let i = 0; i < baked.length; i++) {
-        const { geo, count } = baked[i];
-        posArr.set(geo.getAttribute('position').array.subarray(0, count * 3), off3);
-        if (normArr) normArr.set(geo.getAttribute('normal').array.subarray(0, count * 3), off3);
-        if (uvArr) uvArr.set(geo.getAttribute('uv').array.subarray(0, count * 2), off2);
-        off3 += count * 3;
-        off2 += count * 2;
-      }
-      const merged = new THREE.BufferGeometry();
-      merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-      if (normArr) merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
-      if (uvArr) merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-      merged.computeBoundingSphere();
-      return { merged, mergedMeshes: baked.map((b) => b.srcMesh) };
-    }
+    const occlusionFader = createOcclusionFader({ camera, fadedOpacity: 0.22 });
+    occlusionFader.registerTarget(panelDoorGroup, 'panelDoor');
 
-    function batchStaticSection(rootGroup, excludeSet, allowRootHidden = false) {
-      rootGroup.updateMatrixWorld(true);
-      const invRoot = rootGroup.matrixWorld.clone().invert();
-      const buckets = new Map();
-      const walk = (obj) => {
-        if (!obj || excludeSet.has(obj) || obj.userData?.noBatch) return;
-        if (!obj.visible && !(allowRootHidden && obj === rootGroup)) return;
-        if (obj.isInstancedMesh) return;
-        if (obj.isMesh) {
-          const mat = obj.material;
-          const g = obj.geometry;
-          if (
-            obj.visible &&
-            mat &&
-            !Array.isArray(mat) &&
-            mat.visible !== false &&
-            g &&
-            g.getAttribute('position')?.itemSize === 3 &&
-            (!g.morphAttributes || Object.keys(g.morphAttributes).length === 0)
-          ) {
-            const hasN = g.getAttribute('normal') ? 1 : 0;
-            const hasU = g.getAttribute('uv') ? 1 : 0;
-            const key = `${mat.uuid}|${obj.renderOrder}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasN}${hasU}`;
-            let list = buckets.get(key);
-            if (!list) { list = []; buckets.set(key, list); }
-            list.push(obj);
-          }
-        }
-        const ch = obj.children;
-        for (let i = 0; i < ch.length; i++) walk(ch[i]);
-      };
-      walk(rootGroup);
-      buckets.forEach((items) => {
-        if (items.length < 2) return;
-        const res = mergeGroupGeometries(items, invRoot);
-        if (!res) return;
-        const rep = items[0];
-        const batchMesh = new THREE.Mesh(res.merged, rep.material);
-        batchMesh.name = 'batched_static';
-        batchMesh.castShadow = rep.castShadow;
-        batchMesh.receiveShadow = rep.receiveShadow;
-        batchMesh.renderOrder = rep.renderOrder;
-        rootGroup.add(batchMesh);
-        for (let i = 0; i < res.mergedMeshes.length; i++) {
-          const m = res.mergedMeshes[i];
-          if (m.parent) m.parent.remove(m);
-        }
-      });
-    }
+    const explodeCtrl = createExplodedViewController([
+      { obj: panelDoorGroup, dx: 118 },
+      { obj: rcdGroup, dx: 56 },
+      { obj: breakerGroup, dx: 48 },
+      { obj: jBoxLidGroup, dx: 44 },
+      { obj: jBoxLid2Group, dx: 44 },
+      { obj: jBoxLid3Group, dx: 44 },
+      { obj: wallSwitchGroup, dx: 42 },
+      { obj: wallDoubleSwitchGroup, dx: 42 },
+      { obj: vv1Group, dx: 42 },
+      { obj: vv2Group, dx: 42 }
+    ]);
+
+    const pinLabels = createPinLabelsController({ parentRoot: rigScene });
+
+    const labXrayCtrl = createLabXrayController({
+      enclosureRoots: [
+        breakerGroup, rcdGroup,
+        wallSwitchGroup, wallDoubleSwitchGroup, vv1Group, vv2Group,
+        junctionBoxGroup, junctionBoxSec2Group, junctionBoxSec3Group, jbSec1Group
+      ],
+      internalGroups: [mcbInternals?.group, rcdInternals?.group],
+      ghostOpacity: 0.22
+    });
 
     const staticExcludes = new Set([
       ...(workboardMeshes || []),
-      panelDoorGroup, leverGroup, rcdLeverPivot, rcdTestGroup,
+      panelDoorGroup, breakerGroup, rcdGroup, leverGroup, rcdLeverPivot, rcdTestGroup,
+      wallSwitchGroup, wallDoubleSwitchGroup, vv1Group, vv2Group,
       rockerGroup, dblRocker1Group, dblRocker2Group, vv1RockerGroup, vv2RockerGroup,
       jBoxLidGroup, jBoxLid2Group, jBoxLid3Group,
       jbHitMesh, jb2HitMesh, jb3HitMesh,
@@ -381,15 +355,15 @@ export async function startApp() {
       sec13CommonGroup, circuit1Group, circuit2Group, circuit3Group,
       junctionBoxGroup, junctionBoxSec2Group, junctionBoxSec3Group, jbSec1Group
     ].filter(Boolean);
-    sectionRoots.forEach((grp) => batchStaticSection(grp, staticExcludes, true));
+    sectionRoots.forEach((grp) => batchStaticGroup(grp, staticExcludes, true));
     wagoInstances.forEach((w) => {
-      batchStaticSection(w.wg, new Set([w.hitMesh]), true);
+      batchStaticGroup(w.wg, new Set([w.hitMesh]), true);
     });
     const rigExcludes = new Set([
       ...staticExcludes,
       ...sectionRoots
     ]);
-    batchStaticSection(rigScene, rigExcludes, false);
+    batchStaticGroup(rigScene, rigExcludes, false);
     markShadowDirty(0);
 
     // مناطق التركيز والكاميرا التلقائية المتكيفة مع شاشات الهاتف العمودية والأفقية
@@ -460,6 +434,7 @@ export async function startApp() {
     const fitCameraToScene = (secId = 1) => setFocusZone('all', secId, true);
     fitCameraToScene(1);
     document.getElementById('resetCamBtn').addEventListener('click', () => {
+      if (workshopCtrl?.isActive()) return;
       resetRigTransform();
       setFocusZone('all', activeSectionId, false);
     });
@@ -475,7 +450,7 @@ export async function startApp() {
     drawerToggleBtn.addEventListener('click', () => {
       const open = drawer.classList.toggle('open');
       drawerToggleBtn.classList.toggle('active', open);
-      drawerToggleBtn.textContent = open ? 'الأدوات ▴' : 'الأدوات ▾';
+      drawerToggleBtn.textContent = i18n(open ? 'ui.tools_close' : 'ui.tools_open');
     });
 
     // نظام المفك المتحرك وأزرار البراغي (مع التحقق الفيزيائي من إمكانية الوصول الخلفي)
@@ -513,8 +488,8 @@ export async function startApp() {
         screwNoticeText = 'أعد تدوير اللوحة للأمام (0°) للوصول إلى براغي القاطع الأمامية 🔄';
       }
       screwNoticeUntil = performance.now() + 3400;
-      safetyAlertPillEl.textContent = screwNoticeText;
-      safetyAlertPillEl.className = 'visible warn';
+      dismissedLabAlertKey = '';
+      renderLabSafetyAlert(screwNoticeText, 'visible warn', `screw:${screwNoticeText}`);
     }
 
     function refreshScrewUI() {
@@ -796,6 +771,7 @@ export async function startApp() {
       meterGroup2.visible = activeSectionId === 2;
       meterGroup3.visible = activeSectionId === 3;
       if (!circuit || !probeSelA) {
+        setContinuityBeep(false);
         meterPairLabelEl.textContent = 'فاحص الجهد الرقمي — المس أي نقطة صفراء';
         meterLcdEl.textContent = '--- V AC';
         meterHintEl.textContent = 'النقطة الأولى = المجس الأحمر، الثانية = الأسود';
@@ -805,10 +781,12 @@ export async function startApp() {
       if (probeSelB) {
         const vB = circuit.nodes[probeSelB.nodeId]?.voltage ?? 0;
         const diff = Math.abs(vA - vB);
+        setContinuityBeep(diff >= 50, diff >= 200 ? 2300 : 1850);
         meterPairLabelEl.textContent = `${probeSelA.label} ↔ ${probeSelB.label}`;
         meterLcdEl.textContent = `${diff.toFixed(1)} V AC`;
         meterHintEl.textContent = diff >= 50 ? '⚠ جهد فعّال حاضر (تحت التوتر)' : '✓ لا يوجد فرق جهد خطر';
       } else {
+        setContinuityBeep(Math.abs(vA) >= 50, 2100);
         meterPairLabelEl.textContent = `${probeSelA.label} نسبة إلى الأرضي N`;
         meterLcdEl.textContent = `${Math.abs(vA).toFixed(1)} V AC`;
         meterHintEl.textContent = 'اختر نقطة ثانية لقياس الفرق أو أعد النقر للتصفير';
@@ -816,6 +794,11 @@ export async function startApp() {
     }
 
     meterBtn.addEventListener('click', () => {
+      if (workshopCtrl.isActive()) {
+        const wsOn = workshopCtrl.toggleMeterMode();
+        meterBtn.classList.toggle('active', wsOn);
+        return;
+      }
       meterMode = !meterMode;
       meterBtn.classList.toggle('active', meterMode);
       meterCardEl.classList.toggle('visible', meterMode);
@@ -824,6 +807,7 @@ export async function startApp() {
       meterGroup2.visible = meterMode && activeSectionId === 2;
       meterGroup3.visible = meterMode && activeSectionId === 3;
       if (!meterMode) {
+        setContinuityBeep(false);
         probeSelA = null;
         probeSelB = null;
         refreshProbeColors();
@@ -870,6 +854,42 @@ export async function startApp() {
       });
     }
 
+    let lastLabAlertKey = '';
+    let dismissedLabAlertKey = '';
+    function renderLabSafetyAlert(text, cssClass, alertKey) {
+      if (!safetyAlertPillEl) return;
+      if (!text || alertKey === dismissedLabAlertKey) {
+        if (lastLabAlertKey) {
+          lastLabAlertKey = '';
+          safetyAlertPillEl.className = '';
+          safetyAlertPillEl.textContent = '';
+        }
+        return;
+      }
+      if (alertKey === lastLabAlertKey && safetyAlertPillEl.className === cssClass) return;
+      lastLabAlertKey = alertKey;
+      safetyAlertPillEl.className = cssClass;
+      safetyAlertPillEl.innerHTML = '';
+      const head = document.createElement('div');
+      head.className = 'alert-head-row';
+      const span = document.createElement('span');
+      span.textContent = text;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'alert-close-btn';
+      closeBtn.setAttribute('aria-label', i18n('alert.close_aria'));
+      closeBtn.textContent = '✕';
+      closeBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        dismissedLabAlertKey = alertKey;
+        lastLabAlertKey = '';
+        safetyAlertPillEl.className = '';
+        safetyAlertPillEl.textContent = '';
+      });
+      head.append(span, closeBtn);
+      safetyAlertPillEl.appendChild(head);
+    }
+
     let simSteady = false;
 
     function applyMnaSnapshotToView(snap) {
@@ -880,13 +900,13 @@ export async function startApp() {
       if (rcd && rcd.state === 'TRIPPED' && rcdOn) {
         mnaEngine.setFaultBridgeActive('br_fault_leakage', false);
         rcdOn = false; targetRcdAngle = -Math.PI / 2;
-        rcdBtn.className = 'dock-btn off'; rcdText.textContent = 'التفاضلي: TRIP';
+        rcdBtn.className = 'dock-btn off'; rcdText.textContent = i18n('ui.rcd_trip');
         playFaultTrip();
       }
       if (mcb && mcb.state === 'TRIPPED' && isOn) {
         mnaEngine.setFaultBridgeActive('br_fault_short', false);
         isOn = false; targetAngle = -Math.PI / 2;
-        toggleBtn.className = 'dock-btn off'; statusText.textContent = 'القاطع: TRIP';
+        toggleBtn.className = 'dock-btn off'; statusText.textContent = i18n('ui.mcb_trip');
         playFaultTrip();
       }
 
@@ -932,18 +952,17 @@ export async function startApp() {
       const ptTrace = wiringMgr.analyzePointTrace(circuit);
       if (snap.activeEvents.length > 0) {
         const topEvt = snap.activeEvents[0];
-        safetyAlertPillEl.textContent = topEvt.message;
-        safetyAlertPillEl.className = 'visible' + (topEvt.severity === 'WARNING' ? ' warn' : '');
+        const css = 'visible' + (topEvt.severity === 'WARNING' ? ' warn' : '');
+        renderLabSafetyAlert(topEvt.message, css, `evt:${topEvt.code || topEvt.message}`);
       } else if (ptTrace.spatialShorts.length > 0) {
         const sc = ptTrace.spatialShorts[0];
-        safetyAlertPillEl.textContent = `تتبع نقطي: تلامس/قصر (${sc.wireTagA} ↔ ${sc.wireTagB}) عند Y=${sc.point.y} Z=${sc.point.z}`;
-        safetyAlertPillEl.className = 'visible';
+        const msg = `تتبع نقطي: تلامس/قصر (${sc.wireTagA} ↔ ${sc.wireTagB}) عند Y=${sc.point.y} Z=${sc.point.z}`;
+        renderLabSafetyAlert(msg, 'visible', `pt:${msg}`);
       } else if (performance.now() < screwNoticeUntil && screwNoticeText) {
-        safetyAlertPillEl.textContent = screwNoticeText;
-        safetyAlertPillEl.className = 'visible warn';
+        renderLabSafetyAlert(screwNoticeText, 'visible warn', `screw:${screwNoticeText}`);
       } else {
-        safetyAlertPillEl.className = '';
-        safetyAlertPillEl.textContent = '';
+        dismissedLabAlertKey = '';
+        renderLabSafetyAlert('', '', '');
       }
 
       getActiveScrews().forEach((s) => {
@@ -976,6 +995,7 @@ export async function startApp() {
         Object.values(circuit.branches).some((b) => b.kind === 'FAULT_BRIDGE' && b.isActive);
       simSteady = !anyActiveFaultOrThermal;
       updateMeterDisplay(circuit);
+      protectionFlowchart.updateFromSnapshot(snap, snap.activeEvents);
     }
 
     function updateElectricalCircuit() {
@@ -1032,7 +1052,7 @@ export async function startApp() {
       rcdOn = nextOn;
       targetRcdAngle = rcdOn ? 0 : -Math.PI / 2;
       rcdBtn.className = 'dock-btn ' + (rcdOn ? 'on' : 'off');
-      rcdText.textContent = rcdOn ? 'التفاضلي: ON' : 'التفاضلي: OFF';
+      rcdText.textContent = i18n(rcdOn ? 'ui.rcd_on' : 'ui.rcd_off');
       updateElectricalCircuit();
     }
     rcdBtn.addEventListener('click', () => setRcdState(!rcdOn));
@@ -1048,7 +1068,7 @@ export async function startApp() {
       isOn = nextOn;
       targetAngle = isOn ? 0 : -Math.PI / 2;
       toggleBtn.className = 'dock-btn ' + (isOn ? 'on' : 'off');
-      statusText.textContent = isOn ? 'القاطع: ON' : 'القاطع: OFF';
+      statusText.textContent = i18n(isOn ? 'ui.mcb_on' : 'ui.mcb_off');
       playBreakerFlip();
       updateElectricalCircuit();
     }
@@ -1058,19 +1078,19 @@ export async function startApp() {
       if (activeSectionId === 1) {
         bottomBarEl.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
         wallSwitch2Btn.style.display = 'none';
-        wallSwitchText.textContent = wallSwitchOn ? 'الإنارة: ON' : 'الإنارة: OFF';
+        wallSwitchText.textContent = i18n(wallSwitchOn ? 'ui.sw_on' : 'ui.sw_off');
       } else if (activeSectionId === 3) {
         bottomBarEl.style.gridTemplateColumns = 'repeat(5, minmax(0, 1fr))';
         wallSwitch2Btn.style.display = 'flex';
         wallSwitchBtn.className = 'dock-btn ' + (wallSwitchOn ? 'on' : 'off');
         wallSwitch2Btn.className = 'dock-btn ' + (wallSwitch2On ? 'on' : 'off');
-        wallSwitchText.textContent = wallSwitchOn ? 'قاطعة 1: ممر 1' : 'قاطعة 1: ممر 2';
-        wallSwitch2Text.textContent = wallSwitch2On ? 'قاطعة 2: ممر 1' : 'قاطعة 2: ممر 2';
+        wallSwitchText.textContent = i18n(wallSwitchOn ? 'ui.vv1_a' : 'ui.vv1_b');
+        wallSwitch2Text.textContent = i18n(wallSwitch2On ? 'ui.vv2_a' : 'ui.vv2_b');
       } else {
         bottomBarEl.style.gridTemplateColumns = 'repeat(5, minmax(0, 1fr))';
         wallSwitch2Btn.style.display = 'flex';
-        wallSwitchText.textContent = wallSwitchOn ? 'إنارة 1: ON' : 'إنارة 1: OFF';
-        wallSwitch2Text.textContent = wallSwitch2On ? 'إنارة 2: ON' : 'إنارة 2: OFF';
+        wallSwitchText.textContent = i18n(wallSwitchOn ? 'ui.sw1_on' : 'ui.sw1_off');
+        wallSwitch2Text.textContent = i18n(wallSwitch2On ? 'ui.sw2_on' : 'ui.sw2_off');
       }
     }
 
@@ -1113,7 +1133,8 @@ export async function startApp() {
     }
     wallSwitch2Btn.addEventListener('click', () => setWallSwitch2State(!wallSwitch2On));
 
-    // درج الأقسام التعليمية الـ 15
+    // درج الأقسام التعليمية والتمارين
+    const menuBtnEl = document.getElementById('menuBtn');
     const lessonsBtn = document.getElementById('lessonsBtn');
     const lessonsBackdrop = document.getElementById('lessonsBackdrop');
     const lessonsDrawer = document.getElementById('lessonsDrawer');
@@ -1123,11 +1144,21 @@ export async function startApp() {
     const sectionCards = new Map();
 
     function setLessonsDrawerOpen(open) {
+      if (open && topMoreMenuEl && !topMoreMenuEl.hidden) {
+        topMoreMenuEl.hidden = true;
+        topMoreBtnEl?.setAttribute('aria-expanded', 'false');
+      }
       lessonsDrawer.classList.toggle('open', open);
       lessonsBackdrop.classList.toggle('open', open);
-      lessonsBtn.classList.toggle('active', open);
+      menuBtnEl?.classList.toggle('active', open);
+      menuBtnEl?.setAttribute('aria-expanded', open ? 'true' : 'false');
+      lessonsBtn?.classList.toggle('active', open);
+      if (!open) {
+        try { (menuBtnEl || lessonsBtn)?.focus({ preventScroll: true }); } catch (_) {}
+      }
     }
-    lessonsBtn.addEventListener('click', () => setLessonsDrawerOpen(!lessonsDrawer.classList.contains('open')));
+    menuBtnEl?.addEventListener('click', () => setLessonsDrawerOpen(!lessonsDrawer.classList.contains('open')));
+    lessonsBtn?.addEventListener('click', () => setLessonsDrawerOpen(!lessonsDrawer.classList.contains('open')));
     lessonsCloseBtn.addEventListener('click', () => setLessonsDrawerOpen(false));
     lessonsBackdrop.addEventListener('click', () => setLessonsDrawerOpen(false));
 
@@ -1232,11 +1263,12 @@ export async function startApp() {
       if (looseThermalDemo) {
         looseThermalDemo = false;
         faultLooseBtn.textContent = '🔥 برغي مرتخٍ (0.2)';
-        faultLooseBtn.style.background = '#92400e';
+        faultLooseBtn.classList.remove('danger');
+        faultLooseBtn.classList.add('warn');
       }
       screws.forEach((s) => { s.tightness = 1; updateScrewTransform(s); });
-      rcdOn = true; targetRcdAngle = 0; rcdBtn.className = 'dock-btn on'; rcdText.textContent = 'التفاضلي: ON';
-      isOn = true; targetAngle = 0; toggleBtn.className = 'dock-btn on'; statusText.textContent = 'القاطع: ON';
+      rcdOn = true; targetRcdAngle = 0; rcdBtn.className = 'dock-btn on'; rcdText.textContent = i18n('ui.rcd_on');
+      isOn = true; targetAngle = 0; toggleBtn.className = 'dock-btn on'; statusText.textContent = i18n('ui.mcb_on');
       setWallSwitchState(true);
       setWallSwitch2State(true);
       probeSelA = null; probeSelB = null; refreshProbeColors();
@@ -1244,10 +1276,12 @@ export async function startApp() {
       rebuildScrewButtons();
       refreshSwitchBarLabels();
 
-      lessonsBtn.textContent = `📚 التمارين (${secId}/${CURRICULUM_SECTIONS.length})`;
+      if (lessonsBtn) lessonsBtn.textContent = `📚 التمارين (${secId}/${CURRICULUM_SECTIONS.length})`;
       sectionCards.forEach((card, id) => card.classList.toggle('active', id === secId));
       lessonsToast.className = '';
       setLessonsDrawerOpen(false);
+      pinLabels.setSection(secId, workshopCtrl.isActive());
+      if (typeof resetAssemblyPlayback === 'function') resetAssemblyPlayback();
       fitCameraToScene(secId);
       resetRigTransform();
       wiringMgr.invalidateGeometryCache();
@@ -1271,58 +1305,82 @@ export async function startApp() {
     });
 
     const workshopBtn = document.getElementById('workshopBtn');
+    const wsExitLabBtnEl = document.getElementById('wsExitLabBtn');
     const wsSupplyBtnEl = document.getElementById('wsSupplyBtn');
     const wsLockBtnEl = document.getElementById('wsLockBtn');
     const focusRowEl = document.getElementById('focusRow');
     const drawerEl = document.getElementById('drawer');
 
-    async function enterWorkshopMode(guidedTpId = null, withSolution = false) {
+    async function enterWorkshopMode(guidedTpId = null, withSolution = false, targetEnclosureMode = 'domestic') {
       setLessonsDrawerOpen(false);
       drawerEl.classList.remove('open');
       drawerToggleBtn.classList.remove('active');
-      drawerToggleBtn.textContent = 'الأدوات ▾';
+      drawerToggleBtn.textContent = i18n('ui.tools_open');
       if (meterMode) meterBtn.click();
       wiringMgr.clearBeads();
-      meterBtn.style.display = 'none';
+      meterBtn.style.display = 'inline-flex';
+      meterBtn.classList.remove('active');
       focusRowEl.style.display = 'none';
       bottomBarEl.style.display = 'none';
+      if (wsExitLabBtnEl) wsExitLabBtnEl.style.display = 'inline-flex';
       if (wsSupplyBtnEl) wsSupplyBtnEl.style.display = 'inline-flex';
       if (wsLockBtnEl) wsLockBtnEl.style.display = 'inline-flex';
+      [explodeBtnEl, labelsBtnEl, flowChartBtnEl, assembleBtnEl].forEach((b) => { if (b) b.style.display = 'none'; });
       if (workshopBtn) {
         workshopBtn.classList.add('active');
-        workshopBtn.textContent = '🔙 المختبر';
+        workshopBtn.textContent = i18n('drawer.workshop_back');
       }
       rigScene.visible = false;
-      await workshopCtrl.activate();
+      labXrayCtrl.setEnabled(false);
+      pinLabels.setWorkshopMode(true);
+      protectionFlowchart.setOpen(false);
+      document.getElementById('flowChartBtn')?.classList.remove('active');
+      if (typeof setAssemblyBarOpen === 'function') setAssemblyBarOpen(false);
+      setContinuityBeep(false);
+      await workshopCtrl.activate({ enclosureMode: targetEnclosureMode });
+      if (globalXrayEnabled) workshopCtrl.setXray(true);
       if (guidedTpId) {
         workshopCtrl.loadGuidedTp(guidedTpId, withSolution);
         sectionCards.forEach((card, id) => card.classList.toggle('active', id === Number(guidedTpId)));
       } else {
         workshopCtrl.clearGuidedTp();
-        setFocusZone('all', activeSectionId, false);
+        if (targetEnclosureMode === 'industrial') {
+          workshopCtrl.enterFreeIndustrialCabinet();
+        } else {
+          setFocusZone('all', activeSectionId, false);
+        }
       }
+      syncTopMoreIndicator();
       playSnapClip();
     }
 
     function exitWorkshopMode() {
       if (!workshopCtrl.isActive()) return;
+      workshopCtrl.setMeterMode?.(false);
       workshopCtrl.deactivate();
       rigScene.visible = true;
+      labXrayCtrl.setEnabled(globalXrayEnabled);
+      pinLabels.setWorkshopMode(false);
       meterBtn.style.display = 'inline-flex';
+      meterBtn.classList.toggle('active', meterMode);
       focusRowEl.style.display = 'grid';
       bottomBarEl.style.display = 'grid';
+      if (wsExitLabBtnEl) wsExitLabBtnEl.style.display = 'none';
       if (wsSupplyBtnEl) wsSupplyBtnEl.style.display = 'none';
       if (wsLockBtnEl) wsLockBtnEl.style.display = 'none';
+      [explodeBtnEl, labelsBtnEl, flowChartBtnEl, assembleBtnEl].forEach((b) => { if (b) b.style.display = ''; });
       if (workshopBtn) {
         workshopBtn.classList.remove('active');
-        workshopBtn.textContent = '🛠️ الورشة';
+        workshopBtn.textContent = i18n('drawer.workshop_btn');
       }
+      syncTopMoreIndicator();
       resetRigTransform();
       setFocusZone('all', activeSectionId, false);
       updateElectricalCircuit();
       playSnapClip();
     }
 
+    wsExitLabBtnEl?.addEventListener('click', () => exitWorkshopMode());
     if (workshopBtn) {
       workshopBtn.addEventListener('click', () => {
         if (workshopCtrl.isActive()) exitWorkshopMode();
@@ -1367,9 +1425,11 @@ export async function startApp() {
         </div>
       `;
       card.querySelector('[data-tp-practice]').addEventListener('click', () => {
+        if (eduPortalCtrl.getActiveTab() !== 'lab') eduPortalCtrl.setActiveTab('lab', { silent: true });
         enterWorkshopMode(sec.id, false);
       });
       card.querySelector('[data-tp-demo]').addEventListener('click', () => {
+        if (eduPortalCtrl.getActiveTab() !== 'lab') eduPortalCtrl.setActiveTab('lab', { silent: true });
         if (sec.labReady) {
           exitWorkshopMode();
           switchActiveSection(sec.id);
@@ -1381,13 +1441,59 @@ export async function startApp() {
       sectionCards.set(sec.id, card);
     });
 
-    // Deep-link launch from 2.5D Schematic mode (?tp=1..N&sol=0|1)
+    // Dedicated Industrial Control Cabinet Exercises (IND 01 .. IND 03)
+    const indHeader = document.createElement('div');
+    indHeader.className = 'lessons-group-hdr';
+    indHeader.style.cssText = 'margin:10px 4px 4px;padding:6px 10px;border-radius:8px;background:rgba(217,119,6,0.18);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:12px;font-weight:800;';
+    indHeader.textContent = '🏭 قسم التحكم الصناعي 400V 3~ (العلبة الصناعية IP65)';
+    lessonsList.appendChild(indHeader);
+
+    getAllTpPresets('industrial').forEach((indTp) => {
+      const card = document.createElement('div');
+      card.className = 'tp-card-wrap';
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="lesson-main">
+            <span class="lesson-num" style="background:#b45309;">${indTp.code.replace('IND ', 'I')}</span>
+            <span class="lesson-text">
+              <span class="lesson-title">${indTp.code} — ${indTp.titleAr}</span>
+              <span class="lesson-sub">${indTp.subAr}</span>
+            </span>
+          </span>
+          <span class="lesson-badge ready" style="background:#92400e;">صناعي 3~</span>
+        </div>
+        <div class="tp-card-actions">
+          <button type="button" class="tp-act-chip practice" data-ind-practice="${indTp.id}">🛠️ تمرين 3D</button>
+          <button type="button" class="tp-act-chip" data-ind-demo="${indTp.id}">🔬 معاينة 3D</button>
+        </div>
+      `;
+      card.querySelector('[data-ind-practice]').addEventListener('click', () => {
+        eduPortalCtrl.setActiveTab('industrial', { silent: true });
+        enterWorkshopMode(indTp.id, false, 'industrial');
+      });
+      card.querySelector('[data-ind-demo]').addEventListener('click', () => {
+        eduPortalCtrl.setActiveTab('industrial', { silent: true });
+        enterWorkshopMode(indTp.id, true, 'industrial');
+      });
+      lessonsList.appendChild(card);
+      sectionCards.set(indTp.id, card);
+    });
+
+    // Deep-link launch from 2.5D Schematic mode (?tp=1..N&sol=0|1) or ?tab=industrial
     const startupParams = new URLSearchParams(window.location.search);
+    const startupTab = startupParams.get('tab');
     const startupTp = Number(startupParams.get('tp'));
-    if (startupTp >= 1 && startupTp <= CURRICULUM_SECTIONS.length) {
+    if (startupTab === 'industrial' || startupTp >= 101) {
+      const wantSol = startupParams.get('sol') !== '0';
+      const tpToLoad = startupTp >= 101 ? startupTp : 101;
+      setTimeout(() => {
+        eduPortalCtrl.setActiveTab('industrial', { silent: true });
+        enterWorkshopMode(tpToLoad, wantSol, 'industrial');
+      }, 60);
+    } else if (startupTp >= 1 && startupTp <= CURRICULUM_SECTIONS.length) {
       const wantSol = startupParams.get('sol') === '1';
       setTimeout(() => {
-        enterWorkshopMode(startupTp, wantSol);
+        enterWorkshopMode(startupTp, wantSol, 'domestic');
       }, 60);
     }
 
@@ -1409,11 +1515,29 @@ export async function startApp() {
       applyMnaSnapshotToView(snap);
     });
 
-    initEduPortal({
-      onSelectTab: () => markRenderDirty(200),
+    const eduPortalCtrl = initEduPortal({
+      onSelectTab: (tab) => {
+        if (tab === 'industrial') {
+          if (!workshopCtrl.isActive() || workshopCtrl.getEnclosureMode() !== 'industrial') {
+            enterWorkshopMode(101, true, 'industrial');
+          }
+        } else if (tab === 'lab') {
+          if (workshopCtrl.isActive()) {
+            exitWorkshopMode();
+          }
+        } else if (workshopCtrl.isActive()) {
+          setContinuityBeep(false);
+        }
+        markRenderDirty(200);
+      },
       onAction: (action) => {
         if (action === 'goLabLeakTest') {
           if (workshopCtrl.isActive()) exitWorkshopMode();
+          resetRigTransform();
+          panelDoorOpen = true;
+          panelDoorGroup.visible = false;
+          setFocusZone('panel', activeSectionId, true);
+          setGlobalXrayState(true);
           document.getElementById('faultLeakBtn')?.click();
         }
       }
@@ -1422,13 +1546,376 @@ export async function startApp() {
     faultLooseBtn.addEventListener('click', () => {
       looseThermalDemo = !looseThermalDemo;
       faultLooseBtn.textContent = looseThermalDemo ? '🔥 إيقاف اختبار الارتخاء (0.2)' : '🔥 برغي مرتخٍ (0.2)';
-      faultLooseBtn.style.background = looseThermalDemo ? '#dc2626' : '#92400e';
+      faultLooseBtn.classList.toggle('danger', looseThermalDemo);
+      faultLooseBtn.classList.toggle('warn', !looseThermalDemo);
       if (looseThermalDemo) {
         if (!rcdOn) setRcdState(true);
         if (!isOn) setBreakerState(true);
         if (!wallSwitchOn) setWallSwitchState(true);
       }
       updateElectricalCircuit();
+    });
+
+    const protectionFlowchart = createProtectionFlowchart({
+      onSelectWireTag(wireTag) {
+        wiringMgr.setWireHighlightByTag(wireTag);
+        markRenderDirty(350);
+      }
+    });
+
+    const explodeBtnEl = document.getElementById('explodeBtn');
+    const xrayBtnEl = document.getElementById('xrayBtn');
+    const labelsBtnEl = document.getElementById('labelsBtn');
+    const flowChartBtnEl = document.getElementById('flowChartBtn');
+    const assembleBtnEl = document.getElementById('assembleBtn');
+    const soundBtnEl = document.getElementById('soundBtn');
+    const langCycleBtnEl = document.getElementById('langCycleBtn');
+    const topMoreBtnEl = document.getElementById('topMoreBtn');
+    const topMoreMenuEl = document.getElementById('topMoreMenu');
+    const hudCleanBtnEl = document.getElementById('hudCleanBtn');
+    const hudRestoreBtnEl = document.getElementById('hudRestoreBtn');
+
+    function syncTopMoreIndicator() {
+      if (!topMoreBtnEl || !topMoreMenuEl) return;
+      const hasAct = Array.from(topMoreMenuEl.querySelectorAll('.top-pill')).some(
+        (b) => b.style.display !== 'none' && b.classList.contains('active')
+      );
+      topMoreBtnEl.classList.toggle('has-active', hasAct);
+    }
+    if (topMoreMenuEl && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => syncTopMoreIndicator()).observe(topMoreMenuEl, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['class', 'style']
+      });
+      topMoreMenuEl.addEventListener('click', (ev) => {
+        const btn = ev.target?.closest?.('button');
+        if (btn && ['wsExportBtn', 'wsHelpBtn', 'flowChartBtn', 'hudCleanBtn'].includes(btn.id)) {
+          setTopMoreOpen(false);
+        }
+      });
+    }
+
+    function setTopMoreOpen(open) {
+      if (!topMoreMenuEl || !topMoreBtnEl) return;
+      topMoreMenuEl.hidden = !open;
+      topMoreBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+      topMoreBtnEl.classList.toggle('active', open);
+    }
+
+    topMoreBtnEl?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      setTopMoreOpen(Boolean(topMoreMenuEl?.hidden));
+    });
+    window.addEventListener('pointerdown', (ev) => {
+      if (topMoreMenuEl && !topMoreMenuEl.hidden && !topMoreMenuEl.contains(ev.target) && ev.target !== topMoreBtnEl) {
+        setTopMoreOpen(false);
+      }
+    });
+
+    function setHudCleanMode(clean) {
+      const on = Boolean(clean);
+      document.body.classList.toggle('hud-clean-mode', on);
+      if (hudRestoreBtnEl) hudRestoreBtnEl.style.display = on ? 'inline-flex' : 'none';
+      if (hudCleanBtnEl) {
+        hudCleanBtnEl.classList.toggle('active', on);
+        hudCleanBtnEl.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+      if (on) setTopMoreOpen(false);
+    }
+    hudCleanBtnEl?.addEventListener('click', () => setHudCleanMode(!document.body.classList.contains('hud-clean-mode')));
+    hudRestoreBtnEl?.addEventListener('click', () => setHudCleanMode(false));
+
+    function positionFlowCardSafely() {
+      const flowCardEl = document.getElementById('flowOverlayCard');
+      const topBarEl = document.getElementById('topBar');
+      if (!flowCardEl || flowCardEl.style.display === 'none') return;
+      const topRect = topBarEl?.getBoundingClientRect();
+      const safeTop = Math.max(64, Math.ceil((topRect?.bottom ?? 58) + 8));
+      const dockTop = document.getElementById('bottomDock')?.getBoundingClientRect()?.top ?? window.innerHeight - 130;
+      const availH = Math.max(180, Math.floor(dockTop - safeTop - 12));
+      flowCardEl.style.top = `${safeTop}px`;
+      flowCardEl.style.maxHeight = `${availH}px`;
+      const isRtl = document.documentElement.dir !== 'ltr';
+      flowCardEl.style.left = isRtl ? '12px' : 'auto';
+      flowCardEl.style.right = isRtl ? 'auto' : '12px';
+    }
+
+    const assemblyBarEl = document.getElementById('assemblyBar');
+    const asmPrevBtnEl = document.getElementById('asmPrevBtn');
+    const asmPlayBtnEl = document.getElementById('asmPlayBtn');
+    const asmNextBtnEl = document.getElementById('asmNextBtn');
+    const asmRangeEl = document.getElementById('asmRange');
+    const asmStepTitleEl = document.getElementById('asmStepTitle');
+    const asmCloseBtnEl = document.getElementById('asmCloseBtn');
+
+    let asmOpen = false;
+    let asmPlaying = false;
+    let asmCursor = 0; // continuous [0..total] step coordinate
+
+    function refreshAssemblyView() {
+      if (!asmOpen) {
+        wiringMgr.applyAssemblyPlayback(activeSectionId, -1, 1);
+        return;
+      }
+      const list = wiringMgr.getAssemblyWiresForSection(activeSectionId);
+      const total = Math.max(1, list.length);
+      asmCursor = Math.max(0.02, Math.min(total, asmCursor));
+      const idx = Math.min(total - 1, Math.floor(asmCursor - 1e-4));
+      const localP = Math.max(0.02, Math.min(1, asmCursor - idx));
+      const info = wiringMgr.applyAssemblyPlayback(activeSectionId, idx, localP);
+      if (asmRangeEl) asmRangeEl.value = String(Math.round((asmCursor / total) * 100));
+      if (asmStepTitleEl) asmStepTitleEl.textContent = `${idx + 1}/${total} · ${info.label || ''}`;
+      if (asmPlayBtnEl) asmPlayBtnEl.textContent = asmPlaying ? '⏸' : '▶';
+      markRenderDirty(250);
+    }
+
+    function resetAssemblyPlayback() {
+      asmPlaying = false;
+      if (asmOpen) {
+        asmCursor = 0.05;
+        refreshAssemblyView();
+      } else {
+        wiringMgr.applyAssemblyPlayback(activeSectionId, -1, 1);
+      }
+    }
+
+    function setAssemblyBarOpen(nextOpen) {
+      if (nextOpen && workshopCtrl.isActive()) return;
+      asmOpen = Boolean(nextOpen);
+      if (assembleBtnEl) {
+        assembleBtnEl.classList.toggle('active', asmOpen);
+        assembleBtnEl.setAttribute('aria-pressed', String(asmOpen));
+      }
+      if (assemblyBarEl) {
+        animatePanelTransition(assemblyBarEl, () => {
+          assemblyBarEl.style.display = asmOpen ? 'flex' : 'none';
+        }, { dx: 0, dy: 12 });
+      }
+      if (asmOpen) {
+        asmCursor = 0.05;
+        asmPlaying = true;
+        refreshAssemblyView();
+      } else {
+        asmPlaying = false;
+        wiringMgr.applyAssemblyPlayback(activeSectionId, -1, 1);
+      }
+      markRenderDirty(300);
+    }
+
+    if (assembleBtnEl) {
+      assembleBtnEl.addEventListener('click', () => {
+        setAssemblyBarOpen(!asmOpen);
+        playSnapClip();
+      });
+    }
+    asmPlayBtnEl?.addEventListener('click', () => {
+      const total = Math.max(1, wiringMgr.getAssemblyWiresForSection(activeSectionId).length);
+      if (!asmPlaying && asmCursor >= total - 0.01) asmCursor = 0.05;
+      asmPlaying = !asmPlaying;
+      refreshAssemblyView();
+    });
+    asmPrevBtnEl?.addEventListener('click', () => {
+      asmPlaying = false;
+      const idx = Math.max(0, Math.floor(asmCursor - 1e-4) - 1);
+      asmCursor = idx + 1;
+      refreshAssemblyView();
+    });
+    asmNextBtnEl?.addEventListener('click', () => {
+      asmPlaying = false;
+      const total = Math.max(1, wiringMgr.getAssemblyWiresForSection(activeSectionId).length);
+      const idx = Math.min(total - 1, Math.floor(asmCursor - 1e-4) + 1);
+      asmCursor = idx + 1;
+      refreshAssemblyView();
+    });
+    asmRangeEl?.addEventListener('input', () => {
+      asmPlaying = false;
+      const total = Math.max(1, wiringMgr.getAssemblyWiresForSection(activeSectionId).length);
+      asmCursor = Math.max(0.05, (Number(asmRangeEl.value) / 100) * total);
+      refreshAssemblyView();
+    });
+    asmCloseBtnEl?.addEventListener('click', () => setAssemblyBarOpen(false));
+
+    function toggleExplodedView() {
+      if (workshopCtrl.isActive()) return;
+      const next = explodeCtrl.toggle();
+      panelDoorGroup.visible = !panelDoorOpen || next;
+      explodeBtnEl?.classList.toggle('active', next);
+      explodeBtnEl?.setAttribute('aria-pressed', String(next));
+      explodeBtnEl?.setAttribute('aria-checked', String(next));
+      syncTopMoreIndicator();
+      playSnapClip();
+      markShadowDirty(0);
+      markRenderDirty(650);
+    }
+    explodeBtnEl?.addEventListener('click', toggleExplodedView);
+
+    let globalXrayEnabled = false;
+    function setGlobalXrayState(next) {
+      globalXrayEnabled = Boolean(next);
+      if (workshopCtrl.isActive()) {
+        workshopCtrl.setXray(globalXrayEnabled);
+      } else {
+        labXrayCtrl.setEnabled(globalXrayEnabled);
+      }
+      xrayBtnEl?.classList.toggle('active', globalXrayEnabled);
+      xrayBtnEl?.setAttribute('aria-pressed', String(globalXrayEnabled));
+      markShadowDirty(0);
+      markRenderDirty(450);
+    }
+    xrayBtnEl?.addEventListener('click', () => {
+      setGlobalXrayState(!globalXrayEnabled);
+      playSnapClip();
+    });
+
+    function togglePinLabelsView() {
+      if (workshopCtrl.isActive()) return;
+      const next = !pinLabels.isEnabled();
+      pinLabels.setEnabled(next, workshopCtrl.isActive());
+      labelsBtnEl?.classList.toggle('active', next);
+      labelsBtnEl?.setAttribute('aria-pressed', String(next));
+      labelsBtnEl?.setAttribute('aria-checked', String(next));
+      syncTopMoreIndicator();
+      playSnapClip();
+      markRenderDirty(250);
+    }
+    labelsBtnEl?.addEventListener('click', togglePinLabelsView);
+
+    function toggleFlowChartView() {
+      if (workshopCtrl.isActive()) return;
+      const flowCardEl = document.getElementById('flowOverlayCard');
+      let next = false;
+      animatePanelTransition(flowCardEl, () => {
+        next = protectionFlowchart.toggle();
+      }, { dx: -16, dy: 0 });
+      if (next) {
+        setTopMoreOpen(false);
+        positionFlowCardSafely();
+      }
+      flowChartBtnEl?.classList.toggle('active', next);
+      flowChartBtnEl?.setAttribute('aria-pressed', String(next));
+      flowChartBtnEl?.setAttribute('aria-checked', String(next));
+      syncTopMoreIndicator();
+      if (next && lastMnaSnapshot) protectionFlowchart.updateFromSnapshot(lastMnaSnapshot, lastMnaSnapshot.activeEvents);
+      playSnapClip();
+      markRenderDirty(250);
+    }
+    flowChartBtnEl?.addEventListener('click', toggleFlowChartView);
+
+    const refreshSoundUi = () => {
+      const on = isSoundEnabled();
+      if (soundBtnEl) {
+        soundBtnEl.textContent = i18n(on ? 'ui.sound_on' : 'ui.sound_off');
+        soundBtnEl.classList.toggle('active', !on);
+        soundBtnEl.setAttribute('aria-checked', String(on));
+      }
+      syncTopMoreIndicator();
+    };
+    refreshSoundUi();
+    soundBtnEl?.addEventListener('click', () => {
+      setSoundEnabled(!isSoundEnabled());
+      refreshSoundUi();
+      if (isSoundEnabled()) playSnapClip();
+    });
+
+    const refreshLanguageUi = () => {
+      applyDomTranslations();
+      refreshSoundUi();
+      protectionFlowchart.refreshLanguage?.();
+      rcdText.textContent = i18n(rcdOn ? 'ui.rcd_on' : 'ui.rcd_off');
+      statusText.textContent = i18n(isOn ? 'ui.mcb_on' : 'ui.mcb_off');
+      refreshSwitchBarLabels();
+      drawerToggleBtn.textContent = i18n(drawer.classList.contains('open') ? 'ui.tools_close' : 'ui.tools_open');
+      if (workshopBtn) workshopBtn.textContent = i18n(workshopCtrl.isActive() ? 'drawer.workshop_back' : 'drawer.workshop_btn');
+      if (langCycleBtnEl) langCycleBtnEl.textContent = i18n('ui.lang_badge');
+      workshopCtrl.refreshLanguage?.();
+      updateElectricalCircuit();
+      positionFlowCardSafely();
+    };
+    refreshLanguageUi();
+    langCycleBtnEl?.addEventListener('click', () => {
+      cycleLanguage();
+      refreshLanguageUi();
+      playSnapClip();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const tag = e.target?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (e.key === 'Escape') {
+        const mfModal = document.getElementById('mfExportModal');
+        if (mfModal && mfModal.style.display && mfModal.style.display !== 'none') {
+          mfModal.style.display = 'none';
+          return;
+        }
+        if (topMoreMenuEl && !topMoreMenuEl.hidden) {
+          setTopMoreOpen(false);
+          topMoreBtnEl?.focus?.();
+          return;
+        }
+        if (lessonsDrawer.classList.contains('open')) {
+          setLessonsDrawerOpen(false);
+          return;
+        }
+        if (drawer.classList.contains('open')) {
+          drawer.classList.remove('open');
+          drawerToggleBtn.classList.remove('active');
+          drawerToggleBtn.textContent = i18n('ui.tools_open');
+          return;
+        }
+        if (protectionFlowchart.isOpen()) {
+          toggleFlowChartView();
+          return;
+        }
+        if (document.body.classList.contains('hud-clean-mode')) {
+          setHudCleanMode(false);
+          return;
+        }
+        return;
+      }
+
+      if (inInput || e.repeat) return;
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && workshopCtrl.isActive() && !document.body.classList.contains('edu-portal-active')) {
+        if (e.code === 'KeyZ' && !e.shiftKey) {
+          e.preventDefault();
+          workshopCtrl.undo?.();
+          return;
+        }
+        if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) {
+          e.preventDefault();
+          workshopCtrl.redo?.();
+          return;
+        }
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.body.classList.contains('edu-portal-active')) return;
+      if (lessonsDrawer.classList.contains('open') || (topMoreMenuEl && !topMoreMenuEl.hidden)) return;
+      const blockingIds = ['brandIntroOverlay', 'mfExportModal', 'wsOnboardingModal'];
+      if (blockingIds.some((id) => {
+        const el = document.getElementById(id);
+        return el && el.style.display && el.style.display !== 'none';
+      })) return;
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        toggleExplodedView();
+      } else if (e.code === 'KeyX') {
+        e.preventDefault();
+        setGlobalXrayState(!globalXrayEnabled);
+        playSnapClip();
+      } else if (e.code === 'KeyL') {
+        e.preventDefault();
+        togglePinLabelsView();
+      } else if (e.code === 'KeyF') {
+        e.preventDefault();
+        toggleFlowChartView();
+      } else if (e.code === 'Space' && !workshopCtrl.isActive()) {
+        e.preventDefault();
+        if (!asmOpen) setAssemblyBarOpen(true);
+        else asmPlayBtnEl?.click();
+      }
     });
 
     updateElectricalCircuit();
@@ -1704,8 +2191,10 @@ export async function startApp() {
     addEventListener('resize', () => {
       camera.aspect = innerWidth / innerHeight;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(devicePixelRatio, maxDpr));
+      applyRendererPixelRatio();
       renderer.setSize(innerWidth, innerHeight);
+      pinLabels.resize(innerWidth, innerHeight);
+      positionFlowCardSafely();
       if (!userOrbited) setFocusZone(currentFocusZone, activeSectionId, true);
       markRenderDirty(300);
     });
@@ -1713,11 +2202,52 @@ export async function startApp() {
       setTimeout(() => {
         camera.aspect = innerWidth / innerHeight;
         camera.updateProjectionMatrix();
+        applyRendererPixelRatio();
         renderer.setSize(innerWidth, innerHeight);
+        pinLabels.resize(innerWidth, innerHeight);
         fitCameraToScene(activeSectionId);
         markRenderDirty(400);
       }, 120);
     });
+
+    // RoverKit-inspired async shader warm-up during idle so first touch rotation has zero stutter
+    const scheduleShaderWarmup = () => {
+      const gl = renderer.getContext();
+      const hasParallel = Boolean(gl?.getExtension?.('KHR_parallel_shader_compile'));
+      const runWarmup = () => {
+        if (typeof renderer.compileAsync === 'function') {
+          renderer.compileAsync(scene, camera).catch(() => {});
+        } else {
+          renderer.compile(scene, camera);
+        }
+      };
+      if (typeof requestIdleCallback === 'function' && !hasParallel) {
+        requestIdleCallback(runWarmup, { timeout: 1200 });
+      } else {
+        setTimeout(runWarmup, 180);
+      }
+    };
+    scheduleShaderWarmup();
+
+    const occlusionGoalVec = new THREE.Vector3();
+    let slowFrameStreak = 0;
+    let lastSlowFrameTs = 0;
+    const renderWithAdaptiveDpr = (tsNow) => {
+      const t0 = performance.now();
+      renderer.render(scene, camera);
+      const frameMs = performance.now() - t0;
+      if (frameMs > 45) {
+        lastSlowFrameTs = tsNow;
+        slowFrameStreak++;
+        if (slowFrameStreak >= 8 && dprScale > 0.56) {
+          slowFrameStreak = 0;
+          dprScale = Math.max(0.55, +(dprScale * 0.75).toFixed(2));
+          applyRendererPixelRatio();
+        }
+      } else {
+        slowFrameStreak = Math.max(0, slowFrameStreak - 1);
+      }
+    };
 
     let lastTime = performance.now();
     let lastRenderTs = 0;
@@ -1771,15 +2301,61 @@ export async function startApp() {
       jBoxLid3Group.rotation.x += (targetLidAngle - jBoxLid3Group.rotation.x) * 0.18;
 
       if (activeTask || screwQueue.length > 0) { shadowsMoved = true; animMoving = true; }
+      if (explodeCtrl.step(dt)) { shadowsMoved = true; animMoving = true; }
+      if (asmOpen && asmPlaying && !workshopCtrl.isActive()) {
+        const list = wiringMgr.getAssemblyWiresForSection(activeSectionId);
+        const total = Math.max(1, list.length);
+        asmCursor += dt * 0.85;
+        if (asmCursor >= total) {
+          asmCursor = total;
+          asmPlaying = false;
+        }
+        refreshAssemblyView();
+        animMoving = true;
+      }
       if (shadowsMoved) renderer.shadowMap.needsUpdate = true;
 
       const flowCarrying = !workshopCtrl.isActive() && flowEnabled && Boolean(lastMnaSnapshot?.isConverged) && Math.abs(lastMnaSnapshot?.circuit?.branches?.br_mains?.current ?? 0) > 0.005;
       let wsVis = { animMoving: false, hasFlow: false };
       if (workshopCtrl.isActive()) {
-        wsVis = workshopCtrl.step(dt, flowEnabled);
-        animMoving = wsVis.animMoving;
+        if (document.body.classList.contains('edu-portal-active')) {
+          setContinuityBeep(false);
+          wsVis = { animMoving: false, hasFlow: false };
+        } else {
+          wsVis = workshopCtrl.step(dt, flowEnabled);
+          animMoving = animMoving || wsVis.animMoving;
+        }
       } else {
         stepScrewdriver(dt);
+        if (labXrayCtrl.isEnabled() && lastMnaSnapshot?.circuit) {
+          const cir = lastMnaSnapshot.circuit;
+          const mcbObj = cir.mcbs?.mcb_main;
+          const rcdObj = cir.rcds?.rcd_main;
+          const mainsCurrentA = Math.abs(cir.branches?.br_mains?.current ?? 0);
+          const hotTerm = Object.values(cir.terminals || {}).reduce((m, t) => Math.max(m, t.temperatureC ?? 25), 25);
+          const thermRatio = Math.max(
+            (mcbObj?.thermalLoadPercent ?? 0) / 100,
+            looseThermalDemo ? 0.85 : Math.max(0, (hotTerm - 35) / 110)
+          );
+          mcbInternals?.update({
+            isClosed: isOn,
+            tripped: mcbObj?.state === 'TRIPPED',
+            currentA: mainsCurrentA,
+            thermalRatio: thermRatio,
+            shortCircuit: Boolean(cir.shortCircuitFault),
+            dt
+          });
+          rcdInternals?.update({
+            isClosed: rcdOn,
+            tripped: rcdObj?.state === 'TRIPPED',
+            residualMa: cir.residualCurrentMa ?? 0,
+            testPressed: rcdTestPress > 0.1,
+            dt
+          });
+          if (rcdTestPress > 0.1 || looseThermalDemo || Boolean(cir.shortCircuitFault)) {
+            animMoving = true;
+          }
+        }
         if (flowCarrying) {
           wiringMgr.stepFlowPulses(dt, flowEnabled, lastMnaSnapshot);
         }
@@ -1811,14 +2387,26 @@ export async function startApp() {
 
       const activeFlow = workshopCtrl.isActive() ? (flowEnabled && wsVis.hasFlow) : flowCarrying;
       const controlsChanged = controls.update();
+      precisionGridFloor.setCenter(controls.target.x, controls.target.z);
+      const occGoal = rigPivot.localToWorld(occlusionGoalVec.set(0, 68, 0));
+      const occlusionMoving = occlusionFader.step(dt, occGoal);
       const hasImmediateWork =
-        controlsChanged || animMoving || camAnimActive || Boolean(activeBoardDrag) || now < renderDirtyUntil;
+        controlsChanged || animMoving || camAnimActive || occlusionMoving || Boolean(activeBoardDrag) || now < renderDirtyUntil;
       if (hasImmediateWork) {
         lastRenderTs = now;
-        renderer.render(scene, camera);
+        renderWithAdaptiveDpr(now);
+        pinLabels.render(scene, camera);
       } else if (activeFlow && now - lastRenderTs >= (isMobileTouch ? 34 : 16)) {
         lastRenderTs = now;
+        renderWithAdaptiveDpr(now);
+        pinLabels.render(scene, camera);
+      } else if (dprScale < 0.99 && now - lastSlowFrameTs > 1200) {
+        dprScale = 1.0;
+        slowFrameStreak = 0;
+        applyRendererPixelRatio();
+        lastRenderTs = now;
         renderer.render(scene, camera);
+        pinLabels.render(scene, camera);
       }
     })(lastTime);
   } catch (err) {

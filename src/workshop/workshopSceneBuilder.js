@@ -4,6 +4,15 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { detectWirePointCollisions } from '../core-js/engine/pointTracer.js';
 import { roundedRectPath, roundedRectShape } from '../scene/materials.js';
 import { createAtlasDecalMesh } from '../scene/labelsAtlasMap.js';
+import { applySmallPartShadowCulling } from '../scene/stageEffects.js';
+import {
+  buildMcbInternalMechanism,
+  buildRcdInternalMechanism,
+  buildTelerupteurInternalMechanism,
+  buildContactorInternalMechanism,
+  buildThermalRelayInternalMechanism,
+  buildMotorInternalMechanism
+} from '../scene/prefabs/breakerInternalsFactory.js';
 import {
   BOARD_CENTER_Z,
   DIN_RAIL_X,
@@ -18,7 +27,9 @@ import {
   getFrontPopOutWorldPos,
   getJBoxEdgePoints,
   getMountXForKind,
-  getShortTermBadge
+  getShortTermBadge,
+  isDoorMountedZone,
+  rotateDoorPoint
 } from './workshopRouter.js';
 import {
   DIN_TOTAL_SLOTS,
@@ -29,7 +40,7 @@ import {
   WIRE_DIAMETER_OPTIONS
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
-import { BOARD_LAYOUT, getMainsSupplySpec } from './boardLayout.js';
+import { BOARD_LAYOUT, getIndustrialCabinetSpec, getMainsSupplySpec } from './boardLayout.js';
 import {
   addTriplanarUVs,
   buildChamferedOrthoCurve,
@@ -47,6 +58,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const disposableMats = [];
   const trackGeo = (g) => { disposableGeos.push(g); return g; };
   const trackMat = (m) => { disposableMats.push(m); return m; };
+  const trackTex = (tex) => { disposableMats.push(tex); return tex; };
 
   const texLoader = new THREE.TextureLoader();
   const atlasTex = texLoader.load(ASSETS_MANIFEST.textures.atlas);
@@ -179,6 +191,202 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   panelDoorGroup.visible = false;
   tableauGroup.add(panelDoorGroup);
   rigRoot.add(tableauGroup);
+
+  // 2a-bis. Dedicated IP65 Industrial Control Cabinet ("Armoire Industrielle")
+  const IND_DOOR_OPEN_RAD = -1.85;
+  const indCab = getIndustrialCabinetSpec();
+  const industrialCabinetGroup = new THREE.Group();
+  industrialCabinetGroup.visible = false;
+  let enclosureMode = 'domestic';
+  let indCoverOpen = true;
+  let indTargetDoorAngle = IND_DOOR_OPEN_RAD;
+  const doorToggleHits = [];
+
+  const cabSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.48 }));
+  const cabGalvaMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.36, metalness: 0.65 }));
+  const cabGasketMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 }));
+  const cabGoulotteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55 }));
+  const cabConsoleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.46, metalness: 0.35 }));
+  const cabGlassMat = trackMat(new THREE.MeshPhysicalMaterial({
+    color: 0x93c5fd, transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.05, depthWrite: false
+  }));
+
+  // Back plate + galvanized perforated mounting plate + perimeter IP65 steel box walls
+  const cabBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5, indCab.heightMm, indCab.widthMm)), cabSteelMat);
+  cabBack.position.set(indCab.backX, indCab.centerY, indCab.centerZ);
+  cabBack.userData.isCabinetBackplane = true;
+  const cabPlatine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3, indCab.heightMm - 36, indCab.widthMm - 34)), cabGalvaMat);
+  cabPlatine.position.set(-22.5, indCab.centerY, indCab.centerZ);
+  cabPlatine.userData.isCabinetBackplane = true;
+  const cabWallTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(indCab.depthMm, 8, indCab.widthMm)), cabSteelMat);
+  cabWallTop.position.set(indCab.backX + indCab.depthMm * 0.5, indCab.centerY + indCab.heightMm * 0.5 - 4, indCab.centerZ);
+  const cabWallBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(indCab.depthMm, 8, indCab.widthMm)), cabSteelMat);
+  cabWallBot.position.set(indCab.backX + indCab.depthMm * 0.5, indCab.centerY - indCab.heightMm * 0.5 + 4, indCab.centerZ);
+  const cabWallL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(indCab.depthMm, indCab.heightMm, 8)), cabSteelMat);
+  cabWallL.position.set(indCab.backX + indCab.depthMm * 0.5, indCab.centerY, indCab.centerZ + indCab.widthMm * 0.5 - 4);
+  const cabWallR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(indCab.depthMm, indCab.heightMm, 8)), cabSteelMat);
+  cabWallR.position.set(indCab.backX + indCab.depthMm * 0.5, indCab.centerY, indCab.centerZ - indCab.widthMm * 0.5 + 4);
+  industrialCabinetGroup.add(cabBack, cabPlatine, cabWallTop, cabWallBot, cabWallL, cabWallR);
+
+  // Upper Power/Contactor DIN rail (Omega 35mm) + horizontal & vertical slotted wire ducts (Goulottes)
+  const indDinRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10, 35, 310)), matSys.dinRailMat);
+  indDinRail.position.set(5, indCab.dinRailY, indCab.centerZ);
+  const topGoulotte = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(26, 22, indCab.widthMm - 64)), cabGoulotteMat);
+  topGoulotte.position.set(-8, indCab.topGoulotteY, indCab.centerZ);
+  const midGoulotte = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(26, 20, indCab.widthMm - 64)), cabGoulotteMat);
+  midGoulotte.position.set(-8, indCab.midGoulotteY, indCab.centerZ);
+  const leftGoulotte = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(26, 540, 22)), cabGoulotteMat);
+  leftGoulotte.position.set(-8, 66, indCab.leftGoulotteZ);
+  const rightGoulotte = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(26, 540, 22)), cabGoulotteMat);
+  rightGoulotte.position.set(-8, 66, indCab.rightGoulotteZ);
+  industrialCabinetGroup.add(indDinRail, topGoulotte, midGoulotte, leftGoulotte, rightGoulotte);
+
+  [-140, -70, 0, 70, 140].forEach((gz) => {
+    const gland = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(8, 9, 18, 12)), cabGasketMat);
+    gland.position.set(indCab.backX + indCab.depthMm * 0.45, indCab.centerY - indCab.heightMm * 0.5 - 6, indCab.centerZ + gz);
+    const nut = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(10, 10, 5, 6)), cabGalvaMat);
+    nut.position.set(indCab.backX + indCab.depthMm * 0.45, indCab.centerY - indCab.heightMm * 0.5 - 12, indCab.centerZ + gz);
+    industrialCabinetGroup.add(gland, nut);
+  });
+
+  // External Motor Steel Plinth / Pedestal & Drop Gland Sleeve completely below cabinet & workboard
+  const motPlinthPlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(96, 8, 128)), cabConsoleMat);
+  motPlinthPlate.position.set(4, -388, indCab.centerZ);
+  const motPlinthBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8, 96, 128)), cabConsoleMat);
+  motPlinthBack.position.set(-40, -344, indCab.centerZ);
+  motPlinthBack.userData.isCabinetBackplane = true;
+  const motCableSheath = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(7.5, 7.5, 44, 14)), cabGasketMat);
+  motCableSheath.position.set(-4, -279, indCab.centerZ);
+  industrialCabinetGroup.add(motPlinthPlate, motPlinthBack, motCableSheath);
+
+  // Cabinet Header Badge ("صنعة 2 • ARMOIRE INDUSTRIELLE IP65 • 400V 3~")
+  const indHdrCvs = document.createElement('canvas');
+  indHdrCvs.width = 480;
+  indHdrCvs.height = 68;
+  const ihCtx = indHdrCvs.getContext('2d');
+  ihCtx.fillStyle = '#0f172a';
+  ihCtx.fillRect(0, 0, 480, 68);
+  ihCtx.fillStyle = '#f59e0b';
+  ihCtx.fillRect(0, 0, 480, 6);
+  ihCtx.fillStyle = '#ffffff';
+  ihCtx.font = 'bold 24px sans-serif';
+  ihCtx.textAlign = 'center';
+  ihCtx.fillText('🏭 صنعة 2 — العلبة الصناعية IP65 (400V 3~)', 240, 42);
+  const indHdrTex = trackTex(new THREE.CanvasTexture(indHdrCvs));
+  indHdrTex.colorSpace = THREE.SRGBColorSpace;
+  const indHdrPlate = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(240, 28)),
+    trackMat(new THREE.MeshBasicMaterial({ map: indHdrTex, side: THREE.DoubleSide }))
+  );
+  indHdrPlate.rotation.y = Math.PI / 2;
+
+  // Door-mounted component holder + Hinged Full-Height IP65 Steel & Glass Cabinet Door ("Porte d'armoire IP65")
+  const indDoorPivot = new THREE.Group();
+  indDoorPivot.position.set(indCab.frontX, indCab.doorPivotY, indCab.hingeZ);
+  const indDoorCompGroup = new THREE.Group();
+  const doorLocalCenterZ = indCab.centerZ - indCab.hingeZ;
+  indHdrPlate.position.set(3.6, 327, doorLocalCenterZ);
+  indDoorPivot.add(indHdrPlate);
+
+  // Upper transparent viewing window + perimeter door stiles
+  const doorGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2, 290, indCab.widthMm - 64)), cabGlassMat);
+  doorGlass.position.set(0, 164, doorLocalCenterZ);
+  const doorTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6, 36, indCab.widthMm)), cabSteelMat);
+  doorTop.position.set(0, 327, doorLocalCenterZ);
+  const doorMidBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6, 18, indCab.widthMm)), cabSteelMat);
+  doorMidBar.position.set(0, 12, doorLocalCenterZ);
+  const doorBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6, 22, indCab.widthMm)), cabSteelMat);
+  doorBot.position.set(0, -284, doorLocalCenterZ);
+  const doorSideL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6, 636, 26)), cabSteelMat);
+  doorSideL.position.set(0, 22, -13);
+  const doorSideR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6, 636, 26)), cabSteelMat);
+  doorSideR.position.set(0, 22, -indCab.widthMm + 13);
+
+  // Shiny stainless hinge knuckles on left edge
+  [-190, 20, 240].forEach((hy) => {
+    const hingePin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.8, 3.8, 22, 12)), matSys.chromeMat);
+    hingePin.position.set(1, hy, 1);
+    indDoorPivot.add(hingePin);
+  });
+
+  // Lower steel door control fascia ("Pupitre de porte") positioned behind DOOR_MOUNT_X=76 plate bezels so legends/dials sit cleanly proud
+  const cabDoorLowerSteel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4, 276, indCab.widthMm - 28)), cabConsoleMat);
+  cabDoorLowerSteel.position.set(-3.0, -140, doorLocalCenterZ);
+  cabDoorLowerSteel.userData.isCabinetBackplane = true;
+  cabDoorLowerSteel.userData.workshopDoorToggle = true;
+  const cabDoorTrimTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8, 8, indCab.widthMm - 18)), cabGasketMat);
+  cabDoorTrimTop.position.set(-1.0, 0, doorLocalCenterZ);
+  cabDoorTrimTop.userData.isCabinetBackplane = true;
+  const cabDoorTrimBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8, 8, indCab.widthMm - 18)), cabGasketMat);
+  cabDoorTrimBot.position.set(-1.0, -276, doorLocalCenterZ);
+  cabDoorTrimBot.userData.isCabinetBackplane = true;
+
+  const doorBadgeCvs = document.createElement('canvas');
+  doorBadgeCvs.width = 420;
+  doorBadgeCvs.height = 48;
+  const dbCtx = doorBadgeCvs.getContext('2d');
+  dbCtx.fillStyle = '#0f172a';
+  dbCtx.fillRect(0, 0, 420, 48);
+  dbCtx.fillStyle = '#38bdf8';
+  dbCtx.fillRect(0, 0, 420, 4);
+  dbCtx.fillStyle = '#e2e8f0';
+  dbCtx.font = 'bold 20px sans-serif';
+  dbCtx.textAlign = 'center';
+  dbCtx.fillText('لوحة القيادة والإشارة على باب العلبة • COMMANDE & SIGNALISATION', 210, 32);
+  const doorBadgeTex = trackTex(new THREE.CanvasTexture(doorBadgeCvs));
+  doorBadgeTex.colorSpace = THREE.SRGBColorSpace;
+  const doorConsolePlate = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(230, 18)),
+    trackMat(new THREE.MeshBasicMaterial({ map: doorBadgeTex, side: THREE.DoubleSide }))
+  );
+  doorConsolePlate.rotation.y = Math.PI / 2;
+  doorConsolePlate.position.set(-0.2, -8, doorLocalCenterZ);
+  doorConsolePlate.userData.isCabinetBackplane = true;
+
+  // Prominent chrome + amber door lock T-handle + click hitbox on right stile
+  const doorLatchBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9, 34, 18)), cabGasketMat);
+  doorLatchBase.position.set(4, 18, -indCab.widthMm + 18);
+  const doorLatchLever = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7, 28, 7)), matSys.chromeMat);
+  doorLatchLever.position.set(9.5, 18, -indCab.widthMm + 18);
+  const latchCvs = document.createElement('canvas');
+  latchCvs.width = 128;
+  latchCvs.height = 44;
+  const lchCtx = latchCvs.getContext('2d');
+  lchCtx.fillStyle = '#0284c7';
+  lchCtx.fillRect(0, 0, 128, 44);
+  lchCtx.strokeStyle = '#bae6fd';
+  lchCtx.lineWidth = 3;
+  lchCtx.strokeRect(2, 2, 124, 40);
+  lchCtx.fillStyle = '#ffffff';
+  lchCtx.font = 'bold 20px sans-serif';
+  lchCtx.textAlign = 'center';
+  lchCtx.textBaseline = 'middle';
+  lchCtx.fillText('🚪 الباب', 64, 23);
+  const latchTex = trackMat(new THREE.CanvasTexture(latchCvs));
+  latchTex.colorSpace = THREE.SRGBColorSpace;
+  const doorLatchBadge = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(34, 11)),
+    trackMat(new THREE.MeshBasicMaterial({ map: latchTex, side: THREE.DoubleSide }))
+  );
+  doorLatchBadge.rotation.y = Math.PI / 2;
+  doorLatchBadge.position.set(6, 44, -indCab.widthMm + 22);
+  const doorLatchHit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(24, 96, 44)), matSys.hitMat);
+  doorLatchHit.position.set(5, 22, -indCab.widthMm + 22);
+  doorLatchHit.userData.workshopDoorToggle = true;
+  doorMidBar.userData.workshopDoorToggle = true;
+  doorTop.userData.workshopDoorToggle = true;
+  doorToggleHits.push(doorLatchHit, cabDoorLowerSteel, doorMidBar, doorTop);
+
+  indDoorPivot.add(
+    doorGlass, doorTop, doorMidBar, doorBot, doorSideL, doorSideR,
+    cabDoorLowerSteel, cabDoorTrimTop, cabDoorTrimBot, doorConsolePlate,
+    doorLatchBase, doorLatchLever, doorLatchBadge, doorLatchHit,
+    indDoorCompGroup
+  );
+  indDoorPivot.rotation.y = indTargetDoorAngle;
+  indDoorPivot.visible = false;
+  industrialCabinetGroup.add(indDoorPivot);
+  rigRoot.add(industrialCabinetGroup);
 
   // 2b. Dynamic Mains Supply Entry Header Block (adapts automatically to 230V 1~ and 400V 3~)
   const mainsSupplyGroup = new THREE.Group();
@@ -473,6 +681,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const grommetHits = [];
   const wireTracks = [];
   const wireTubeMeshes = new Map();
+  let doorWireMeshes = [];
   let cachedShortWireIds = new Set();
   let flowPhaseTime = 0;
   const dummyBeadObj = new THREE.Object3D();
@@ -504,11 +713,86 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(labelText, 48, 25);
-      const tex = new THREE.CanvasTexture(c);
+      const tex = trackTex(new THREE.CanvasTexture(c));
       m = trackMat(new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
       badgeMatCache.set(key, m);
     }
     return m;
+  }
+
+  let tlFaceMats = null;
+  function getTelerupteurFaceMats() {
+    if (tlFaceMats) return tlFaceMats;
+    const makeFace = (drawFn) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 160;
+      drawFn(c.getContext('2d'), c.width, c.height);
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return trackMat(new THREE.MeshStandardMaterial({
+        map: tex, transparent: true, roughness: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
+      }));
+    };
+    const upperMat = makeFace((ctx, w, h) => {
+      ctx.fillStyle = '#0f256e';
+      ctx.fillRect(14, 10, 92, 28);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(106, 10, 26, 28);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('صنعة', 60, 24);
+      ctx.fillStyle = '#0f256e';
+      ctx.fillText('2', 119, 25);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 24px monospace';
+      ctx.fillText('SN2-TL', 14, 68);
+      ctx.font = 'bold 20px monospace';
+      ctx.fillStyle = '#ea580c';
+      ctx.fillText('16A 230V~', 120, 68);
+
+      ctx.fillStyle = '#334155';
+      ctx.font = 'bold 18px monospace';
+      ctx.fillText('A1/A2 • MAN', 14, 112);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(14, 134, w - 28, 6);
+    });
+    const lowerMat = makeFace((ctx, w, h) => {
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 4;
+      // Coil symbol A1-A2 on left
+      ctx.strokeRect(32, 46, 36, 56);
+      ctx.beginPath();
+      ctx.moveTo(50, 16); ctx.lineTo(50, 46);
+      ctx.moveTo(50, 102); ctx.lineTo(50, 132);
+      // Mechanical dashed link to impulse switch 1-2
+      ctx.setLineDash([6, 5]);
+      ctx.moveTo(68, 74); ctx.lineTo(148, 74);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Contact 1-2 on right
+      ctx.beginPath();
+      ctx.moveTo(162, 16); ctx.lineTo(162, 52);
+      ctx.moveTo(162, 96); ctx.lineTo(162, 132);
+      ctx.moveTo(162, 96); ctx.lineTo(142, 54);
+      ctx.stroke();
+
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 20px monospace';
+      ctx.fillText('A1', 12, 32);
+      ctx.fillText('A2', 12, 134);
+      ctx.fillText('1', 178, 32);
+      ctx.fillText('2', 178, 134);
+      ctx.fillStyle = '#64748b';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText('IEC 60669-2-2', 92, 148);
+    });
+    tlFaceMats = { upperMat, lowerMat };
+    return tlFaceMats;
   }
 
   function addStaticLabScrewDecor(parent, pos, rotY = 0) {
@@ -582,6 +866,16 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     });
   }
 
+  const BREAKER_LEVER_OFF_ROT_Z = -Math.PI / 2;
+
+  function addLeverStateDecals(targetGroup, tlOn, trOn, blOn, brOn, tlOff, trOff, blOff, brOff, offset = 0.06) {
+    const onMesh = createAtlasDecalMesh(atlasTex, tlOn, trOn, blOn, brOn, 'on_badge', offset);
+    const offMesh = createAtlasDecalMesh(atlasTex, tlOff, trOff, blOff, brOff, 'off_badge', offset);
+    trackDynGeo(onMesh.geometry);
+    trackDynGeo(offMesh.geometry);
+    targetGroup.add(onMesh, offMesh);
+  }
+
   function buildMcbSinglePoleSubGroup(singlePole3P = false) {
     const poleGrp = new THREE.Group();
     const raw = new THREE.Group();
@@ -607,6 +901,14 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     const drumMesh = new THREE.Mesh(drumGeo, matSys.materials[1]);
     drumMesh.position.set(0, 0, 9.0);
     leverGroup.add(leverMesh, drumMesh);
+    addLeverStateDecals(
+      leverGroup,
+      [75.0 - PIVOT.x, 50.39 - PIVOT.y, 16.5], [75.0 - PIVOT.x, 50.39 - PIVOT.y, 1.5],
+      [71.58 - PIVOT.x, 46.72 - PIVOT.y, 16.5], [71.58 - PIVOT.x, 46.72 - PIVOT.y, 1.5],
+      [67.60 - PIVOT.x, 50.47 - PIVOT.y, 16.5], [67.60 - PIVOT.x, 50.47 - PIVOT.y, 1.5],
+      [71.50 - PIVOT.x, 54.11 - PIVOT.y, 16.5], [71.50 - PIVOT.x, 54.11 - PIVOT.y, 1.5],
+      0.06
+    );
     raw.add(leverGroup);
 
     const xUpperAt = (y) => 66.79 + (65.81 - 66.79) * ((y - 49.62) / (62.61 - 49.62));
@@ -775,7 +1077,16 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       arm.position.set(6.5, 6.5, 0);
       arm.rotation.z = Math.PI / 4;
       leverPivot.add(new THREE.Mesh(drumGeo, matSys.materials[1]), arm);
-      leverPivot.rotation.z = comp.isClosed && !comp.tripped ? 0 : Math.PI / 2;
+      const halfDecalZ = depthZ / 2 - 2.5;
+      addLeverStateDecals(
+        leverPivot,
+        [11.8, 8.6, halfDecalZ], [11.8, 8.6, -halfDecalZ],
+        [8.4, 5.2, halfDecalZ], [8.4, 5.2, -halfDecalZ],
+        [4.8, 8.02, halfDecalZ], [4.8, 8.02, -halfDecalZ],
+        [8.4, 11.62, halfDecalZ], [8.4, 11.62, -halfDecalZ],
+        0.1
+      );
+      leverPivot.rotation.z = comp.isClosed && !comp.tripped ? 0 : BREAKER_LEVER_OFF_ROT_Z;
       grp.add(leverPivot);
       ref.lever = leverPivot;
 
@@ -791,27 +1102,44 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       componentHits.push(testHit);
       grp.add(testGrp);
 
+      const rcdDecalHalfZ = comp.kind === 'rcd_4p' ? 34.0 : 17.0;
       grp.add(
-        createAtlasDecalMesh(atlasTex, [31.05, 20.6, 17.0], [31.05, 20.6, -17.0], [31.7, 13.0, 17.0], [31.7, 13.0, -17.0], 'rcd_upper', 0.1),
-        createAtlasDecalMesh(atlasTex, [31.7, -8.5, 17.0], [31.7, -8.5, -17.0], [31.05, -20.6, 17.0], [31.05, -20.6, -17.0], 'rcd_lower', 0.1)
+        createAtlasDecalMesh(atlasTex, [31.05, 20.6, rcdDecalHalfZ], [31.05, 20.6, -rcdDecalHalfZ], [31.7, 13.0, rcdDecalHalfZ], [31.7, 13.0, -rcdDecalHalfZ], 'rcd_upper', 0.1),
+        createAtlasDecalMesh(atlasTex, [31.7, -8.5, rcdDecalHalfZ], [31.7, -8.5, -rcdDecalHalfZ], [31.05, -20.6, rcdDecalHalfZ], [31.05, -20.6, -rcdDecalHalfZ], 'rcd_lower', 0.1)
       );
 
       const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(72, 84, depthZ)), matSys.hitMat);
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
       grp.add(hitM);
       componentHits.push(hitM);
+
+      const rcdInternals = buildRcdInternalMechanism({
+        originOffset: [0, 0, 0],
+        depthZ
+      });
+      rcdInternals.group.visible = wireXrayEnabled;
+      grp.add(rcdInternals.group);
+      ref.internals = [rcdInternals];
       return ref;
     }
 
     if (comp.kind === 'mcb_1pn' || comp.kind === 'mcb_3p') {
       const poleOffsets = comp.kind === 'mcb_3p' ? [18, 0, -18] : [0];
       const subLevers = [];
+      const poleInternals = [];
       poleOffsets.forEach((pz, pIdx) => {
         const { poleGrp, leverGroup } = buildMcbSinglePoleSubGroup(comp.kind === 'mcb_3p');
+        const mcbInt = buildMcbInternalMechanism({
+          originOffset: [0, 0, 0],
+          includeNeutralPole: comp.kind === 'mcb_1pn'
+        });
+        mcbInt.group.visible = wireXrayEnabled;
+        poleGrp.add(mcbInt.group);
+        poleInternals.push(mcbInt);
         poleGrp.position.set(0, 0, pz);
         grp.add(poleGrp);
         subLevers.push(leverGroup);
-        leverGroup.rotation.z = comp.isClosed && !comp.tripped ? 0 : Math.PI / 2;
+        leverGroup.rotation.z = comp.isClosed && !comp.tripped ? 0 : BREAKER_LEVER_OFF_ROT_Z;
         if (comp.kind === 'mcb_3p') {
           const pName = `L${pIdx + 1}`;
           const pColor = pIdx === 0 ? '#b91c1c' : pIdx === 1 ? '#78350f' : '#1e293b';
@@ -823,12 +1151,15 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
           grp.add(lblT, lblB);
         }
       });
-      if (comp.kind === 'mcb_3p') {
-        const tieBar = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(5, 4, 48)), matSys.redInsulMat);
-        tieBar.position.set(27, 7, 0);
-        grp.add(tieBar);
+      if (comp.kind === 'mcb_3p' && subLevers[1]) {
+        // Attach the 3-pole tie bar directly to the middle lever pivot so it swings down-forward with the toggles
+        const tieBar = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(4.5, 3.4, 52)), matSys.redInsulMat);
+        tieBar.position.set(10.8, 10.8, mcbCenter.z);
+        tieBar.rotation.z = Math.PI / 4;
+        subLevers[1].add(tieBar);
       }
       ref.lever = subLevers[0];
+      ref.internals = poleInternals;
       grp.userData.subLevers = subLevers;
 
       const hitM = new THREE.Mesh(
@@ -847,24 +1178,78 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       grp.add(new THREE.Mesh(bodyGeo, matSys.materials[2]));
       const clip = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(5, 32, 10)), matSys.materials[0]);
       clip.position.set(-34.5, -26, 0);
-      const flagMat = trackDynMat(new THREE.MeshStandardMaterial({ color: comp.isClosed ? 0x22c55e : 0xf97316, roughness: 0.35 }));
-      const flag = new THREE.Mesh(
-        trackDynGeo(new THREE.CylinderGeometry(4.5, 4.5, 4, 14)),
-        flagMat
+
+      // Recessed dark toggle pocket matching authentic 1-module DIN electromechanical impulse relay
+      const pocketMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.72 }));
+      const tlPocket = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(4.2, 14.5, 14.2)), pocketMat);
+      tlPocket.position.set(32.5, -2.5, 0);
+      grp.add(clip, tlPocket);
+
+      // Pivoting manual operating lever (I-ON up-forward / O-OFF down-forward)
+      const tlLeverPivot = new THREE.Group();
+      tlLeverPivot.position.set(29.2, -2.5, 0);
+      const tlDrumGeo = trackDynGeo(new THREE.CylinderGeometry(5.1, 5.1, 13.6, 20));
+      tlDrumGeo.rotateX(Math.PI / 2);
+      const tlDrum = new THREE.Mesh(tlDrumGeo, matSys.materials[1]);
+      const tlArm = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(10.6, 3.9, 13.6)), matSys.materials[1]);
+      tlArm.position.set(5.8, 5.8, 0);
+      tlArm.rotation.z = Math.PI / 4;
+      const tlOrangeTip = new THREE.Mesh(
+        trackDynGeo(new THREE.BoxGeometry(3.2, 4.3, 13.8)),
+        trackDynMat(new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.38 }))
       );
-      flag.rotation.z = Math.PI / 2;
-      flag.position.set(35, 0, 0);
+      tlOrangeTip.position.set(9.4, 9.4, 0);
+      tlOrangeTip.rotation.z = Math.PI / 4;
+      tlLeverPivot.add(tlDrum, tlArm, tlOrangeTip);
+      addLeverStateDecals(
+        tlLeverPivot,
+        [9.2, 6.5, 6.2], [9.2, 6.5, -6.2],
+        [6.8, 4.1, 6.2], [6.8, 4.1, -6.2],
+        [4.0, 6.6, 6.2], [4.0, 6.6, -6.2],
+        [6.5, 9.1, 6.2], [6.5, 9.1, -6.2],
+        0.1
+      );
+      tlLeverPivot.rotation.z = comp.isClosed ? 0 : BREAKER_LEVER_OFF_ROT_Z;
+      grp.add(tlLeverPivot);
+      ref.lever = tlLeverPivot;
+
+      // Mechanical latch state window above lever (Green = I closed, Orange = O open)
+      const winFrame = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(1.4, 4.6, 6.4)), pocketMat);
+      winFrame.position.set(32.1, 8.2, -3.5);
+      const flagMat = trackDynMat(new THREE.MeshStandardMaterial({
+        color: comp.isClosed ? 0x22c55e : 0xf97316,
+        emissive: comp.isClosed ? 0x16a34a : 0x000000,
+        emissiveIntensity: comp.isClosed ? 0.45 : 0,
+        roughness: 0.32
+      }));
+      const flag = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(1.8, 3.4, 4.8)), flagMat);
+      flag.position.set(32.2, 8.2, -3.5);
+      flag.userData.skipXray = true;
       ref.tlFlagMat = flagMat;
-      const badgeTL = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(15, 7)), getTermBadgeMat('صنعة2 TL', '#1e3a8a'));
-      badgeTL.rotation.y = Math.PI / 2;
-      badgeTL.position.set(31.8, 12, 0);
-      grp.add(clip, flag, badgeTL);
+      grp.add(winFrame, flag);
+
+      // Authentic upper & lower DIN schematic faceplates flush with stepped front face (YXZ order prevents sideways twist)
+      const { upperMat, lowerMat } = getTelerupteurFaceMats();
+      const upperPlate = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(15.6, 9.4)), upperMat);
+      upperPlate.rotation.order = 'YXZ';
+      upperPlate.rotation.set(-0.077, Math.PI / 2, 0);
+      upperPlate.position.set(31.65, 16.0, 0);
+      const lowerPlate = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(15.6, 10.2)), lowerMat);
+      lowerPlate.rotation.order = 'YXZ';
+      lowerPlate.rotation.set(0.077, Math.PI / 2, 0);
+      lowerPlate.position.set(31.65, -15.6, 0);
+      grp.add(upperPlate, lowerPlate);
 
       const coilMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.35 }));
       addVerticalTerminalPort(grp, 8.5, 41.5, 4.5, coilMat, 'A1', '#7e22ce', 15.95);
       addVerticalTerminalPort(grp, 1.5, 41.5, -4.5, matSys.phaseCollarMat, '1', '#b91c1c', 15.95);
       addVerticalTerminalPort(grp, 8.5, -41.5, 4.5, matSys.neutralCollarMat, 'A2', '#1d4ed8', 15.95);
       addVerticalTerminalPort(grp, 1.5, -41.5, -4.5, matSys.term1Mat, '2', '#c2410c', 15.95);
+
+      const tlInternals = buildTelerupteurInternalMechanism({ originOffset: [0, 0, 0] });
+      tlInternals.group.visible = wireXrayEnabled;
+      grp.add(tlInternals.group);
+      ref.internals = [tlInternals];
 
       const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(68, 84, 18)), matSys.hitMat);
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
@@ -922,6 +1307,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       const armMat = trackDynMat(new THREE.MeshStandardMaterial({ color: comp.isClosed ? 0x22c55e : 0x38bdf8, roughness: 0.3 }));
       const arm = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(7, 18, 22)), armMat);
       arm.position.set(comp.isClosed ? 30 : 34.5, 0, 0);
+      arm.userData.skipXray = true;
       const badgeKm = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(18, 8)), getTermBadgeMat('صنعة2 KM', '#0f256e'));
       badgeKm.rotation.y = Math.PI / 2;
       badgeKm.position.set(32.5, -14, 0);
@@ -946,45 +1332,124 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
       grp.add(hitM);
       componentHits.push(hitM);
+
+      const kmInt = buildContactorInternalMechanism({ originOffset: [0, 0, 0] });
+      kmInt.group.visible = wireXrayEnabled;
+      grp.add(kmInt.group);
+      ref.internals = [kmInt];
       return ref;
     }
 
     if (comp.kind === 'thermal_relay_lrd') {
-      const body = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(44, 45, 52)), matSys.mechDarkMat);
+      const body = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(44, 37, 52)), matSys.mechDarkMat);
       body.position.set(2, 0, 0);
-      // 3 upward copper stabs plugging cleanly into contactor T1/T2/T3
+      // 3 upward copper stabs plugging vertically into contactor T1/T2/T3 across wiring clearance gap
       [20, 10, 0].forEach((sz) => {
-        const stab = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(3.2, 8, 2.2)), matSys.wagoCopperMat);
-        stab.position.set(10, 23, sz);
+        const stab = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(3.2, 11, 2.2)), matSys.wagoCopperMat);
+        stab.position.set(10, 22, sz);
         grp.add(stab);
       });
-      const rstBtn = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(3.8, 3.8, 6, 12)), trackDynMat(new THREE.MeshStandardMaterial({ color: 0x2563eb })));
+
+      // Authentic TeSys LRD-style procedural front nameplate (Brand, Amperage Dial, TEST/STOP/RESET, 95-96 / 97-98)
+      const lrdCvs = document.createElement('canvas');
+      lrdCvs.width = 320;
+      lrdCvs.height = 220;
+      const lCtx = lrdCvs.getContext('2d');
+      lCtx.fillStyle = '#1e293b';
+      lCtx.fillRect(0, 0, 320, 220);
+      lCtx.fillStyle = '#0f256e';
+      lCtx.fillRect(0, 0, 320, 38);
+      lCtx.fillStyle = '#f59e0b';
+      lCtx.fillRect(0, 38, 320, 4);
+      lCtx.fillStyle = '#ffffff';
+      lCtx.font = 'bold 20px sans-serif';
+      lCtx.textAlign = 'center';
+      const setA = comp.ratingA || 16;
+      lCtx.fillText(`صنعة 2 • LRD-${setA} (${setA}A)`, 160, 26);
+
+      // Left calibrated thermal current setting dial
+      lCtx.fillStyle = '#0f172a';
+      lCtx.beginPath();
+      lCtx.arc(72, 108, 42, 0, Math.PI * 2);
+      lCtx.fill();
+      lCtx.strokeStyle = '#94a3b8';
+      lCtx.lineWidth = 3;
+      lCtx.stroke();
+      lCtx.fillStyle = '#f8fafc';
+      lCtx.font = 'bold 14px monospace';
+      lCtx.fillText('Ir 4-25A', 72, 60);
+      lCtx.font = 'bold 16px monospace';
+      lCtx.fillStyle = '#38bdf8';
+      lCtx.fillText(`${setA}A`, 72, 114);
+      lCtx.fillStyle = '#f59e0b';
+      lCtx.fillRect(68, 72, 8, 16);
+
+      // Middle TEST / STOP / H-A RESET labels + Status
+      lCtx.fillStyle = '#e2e8f0';
+      lCtx.font = 'bold 14px sans-serif';
+      lCtx.fillText('RESET H/A', 162, 74);
+      lCtx.fillStyle = '#fca5a5';
+      lCtx.fillText('STOP', 258, 74);
+      lCtx.fillStyle = comp.tripped ? '#ef4444' : '#22c55e';
+      lCtx.fillRect(142, 114, 152, 26);
+      lCtx.fillStyle = '#ffffff';
+      lCtx.font = 'bold 14px sans-serif';
+      lCtx.fillText(comp.tripped ? '⚠ عطل TRIP (97-98)' : '● سليم OK (95-96)', 218, 132);
+
+      // Bottom legend strip matching power + auxiliary clamps
+      lCtx.fillStyle = '#0f172a';
+      lCtx.fillRect(0, 174, 320, 46);
+      lCtx.fillStyle = '#fdba74';
+      lCtx.font = 'bold 16px monospace';
+      lCtx.fillText('T1    T2    T3', 82, 202);
+      lCtx.fillStyle = '#34d399';
+      lCtx.fillText('95  NC  96', 238, 194);
+      lCtx.fillStyle = '#fbbf24';
+      lCtx.font = 'bold 13px monospace';
+      lCtx.fillText('97  NO  98', 238, 212);
+
+      const lrdTex = trackDynMat(new THREE.CanvasTexture(lrdCvs));
+      lrdTex.colorSpace = THREE.SRGBColorSpace;
+      const lrdFace = new THREE.Mesh(
+        trackDynGeo(new THREE.PlaneGeometry(50, 35)),
+        trackDynMat(new THREE.MeshBasicMaterial({ map: lrdTex, side: THREE.DoubleSide }))
+      );
+      lrdFace.rotation.y = Math.PI / 2;
+      lrdFace.position.set(24.3, 0, 0);
+
+      const rstBtn = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(3.4, 3.4, 5, 12)), trackDynMat(new THREE.MeshStandardMaterial({ color: 0x2563eb })));
       rstBtn.rotation.z = Math.PI / 2;
-      rstBtn.position.set(25, 9, 13);
-      const stopBtn = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(6, 7.5, 8)), matSys.redInsulMat);
-      stopBtn.position.set(25, 9, -12);
+      rstBtn.position.set(25.2, 6, 3);
+      const stopBtn = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(5, 6.5, 7)), matSys.redInsulMat);
+      stopBtn.position.set(25.2, 6, -15);
       const flag = new THREE.Mesh(
-        trackDynGeo(new THREE.BoxGeometry(4.5, 6.5, 9)),
+        trackDynGeo(new THREE.BoxGeometry(4, 5.5, 8)),
         trackDynMat(new THREE.MeshStandardMaterial({ color: comp.tripped ? 0xef4444 : 0x22c55e }))
       );
-      flag.position.set(25, -5, 0);
-      grp.add(body, rstBtn, stopBtn, flag);
+      flag.position.set(25.2, -3, -6);
+      flag.userData.skipXray = true;
+      grp.add(body, lrdFace, rstBtn, stopBtn, flag);
       ref.tripFlag = flag;
 
       const contMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 }));
       const alarmMat = trackDynMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 }));
-      addVerticalTerminalPort(grp, 10, -22.5, 20, matSys.term1Mat, 'T1', '#c2410c', 23.5);
-      addVerticalTerminalPort(grp, 10, -22.5, 10, matSys.term1Mat, 'T2', '#c2410c', 23.5);
-      addVerticalTerminalPort(grp, 10, -22.5, 0, matSys.term1Mat, 'T3', '#c2410c', 23.5);
-      addVerticalTerminalPort(grp, 16, -22.5, -9, contMat, '95', '#047857', 23.5);
-      addVerticalTerminalPort(grp, 16, -22.5, -19, contMat, '96', '#047857', 23.5);
-      addVerticalTerminalPort(grp, 7, -22.5, -9, alarmMat, '97', '#b45309', null);
-      addVerticalTerminalPort(grp, 7, -22.5, -19, alarmMat, '98', '#b45309', null);
+      addVerticalTerminalPort(grp, 10, -18.5, 20, matSys.term1Mat, 'T1', '#c2410c', 23.5);
+      addVerticalTerminalPort(grp, 10, -18.5, 10, matSys.term1Mat, 'T2', '#c2410c', 23.5);
+      addVerticalTerminalPort(grp, 10, -18.5, 0, matSys.term1Mat, 'T3', '#c2410c', 23.5);
+      addVerticalTerminalPort(grp, 16, -18.5, -9, contMat, '95', '#047857', 23.5);
+      addVerticalTerminalPort(grp, 16, -18.5, -19, contMat, '96', '#047857', 23.5);
+      addVerticalTerminalPort(grp, 7, -18.5, -9, alarmMat, '97', '#b45309', null);
+      addVerticalTerminalPort(grp, 7, -18.5, -19, alarmMat, '98', '#b45309', null);
 
-      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(56, 48, 54)), matSys.hitMat);
+      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(56, 40, 54)), matSys.hitMat);
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
       grp.add(hitM);
       componentHits.push(hitM);
+
+      const lrdInt = buildThermalRelayInternalMechanism({ originOffset: [0, 0, 0] });
+      lrdInt.group.visible = wireXrayEnabled;
+      grp.add(lrdInt.group);
+      ref.internals = [lrdInt];
       return ref;
     }
 
@@ -1044,6 +1509,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         const ind1 = trackDynMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: comp.isClosed ? 1.2 : 0.25 }));
         const r1 = new THREE.Group(); r1.position.set(11.0, 0, 5.5);
         const l1 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(5.5, 1.3, 0.35)), ind1); l1.position.set(0, -14.5, 6.35);
+        l1.userData.skipXray = true;
         r1.add(new THREE.Mesh(swHalfRockerGeo, matSys.rockerWhiteMat), l1);
         r1.rotation.x = comp.isClosed ? -0.14 : 0.14;
         const hit1 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(24, 52, 24)), matSys.hitMat);
@@ -1054,6 +1520,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         const ind2 = trackDynMat(new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0xa855f7, emissiveIntensity: comp.secondaryClosed ? 1.2 : 0.25 }));
         const r2 = new THREE.Group(); r2.position.set(-11.0, 0, 5.5);
         const l2 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(5.5, 1.3, 0.35)), ind2); l2.position.set(0, -14.5, 6.35);
+        l2.userData.skipXray = true;
         r2.add(new THREE.Mesh(swHalfRockerGeo, matSys.rockerWhiteMat), l2);
         r2.rotation.x = comp.secondaryClosed ? -0.14 : 0.14;
         const hit2 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(24, 52, 24)), matSys.hitMat);
@@ -1068,6 +1535,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         const indMat = trackDynMat(new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: comp.isClosed ? 1.2 : 0.25 }));
         const r = new THREE.Group(); r.position.set(0, 0, 5.5);
         const line = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(8.5, 1.3, 0.35)), indMat); line.position.set(0, -14.5, 6.35);
+        line.userData.skipXray = true;
         r.add(new THREE.Mesh(swRockerGeo, matSys.rockerWhiteMat), line);
         r.rotation.x = comp.isClosed ? -0.14 : 0.14;
         sw.add(r);
@@ -1117,6 +1585,11 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         { x: 8.5, y: 0, z: -19.5, blkMat: matSys.term1Mat, badge: 'L', badgeHex: '#ea580c', badgeDy: 7.5 },
         { x: -8.5, y: 0, z: -19.5, blkMat: matSys.neutralCollarMat, badge: 'N', badgeHex: '#1d4ed8', badgeDy: 7.5 }
       ]);
+      lamp.traverse((o) => {
+        if (o.isMesh && (o.material === lampDomeMat || o.material === lampCoreMat || o.material === lampFilMat)) {
+          o.userData.skipXray = true;
+        }
+      });
       grp.add(lamp);
 
       ref.lampDomeMat = lampDomeMat;
@@ -1136,57 +1609,89 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       const pb = new THREE.Group();
       pb.rotation.y = Math.PI / 2;
       const plate = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(58, 58, 10)), matSys.plateWhiteMat);
-      const bezel = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(16, 17, 6, 20)), matSys.chromeMat);
+      const bezel = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(17, 18, 6, 20)), matSys.chromeMat);
       bezel.rotation.x = Math.PI / 2;
       bezel.position.z = 7;
 
       const col = comp.kind === 'pushbutton_no' ? 0x22c55e : 0xef4444;
       const isMushroom = comp.kind === 'emergency_stop';
+      const isNo = comp.kind === 'pushbutton_no';
       const capGeo = trackDynGeo(
-        isMushroom ? new THREE.CylinderGeometry(17, 13, 12, 22) : new THREE.CylinderGeometry(12, 12, 7, 20)
+        isMushroom
+          ? new THREE.CylinderGeometry(17, 13, 12, 22)
+          : new THREE.CylinderGeometry(isNo ? 13.5 : 12.5, isNo ? 13.5 : 12.5, 8.5, 22)
       );
       capGeo.rotateX(Math.PI / 2);
-      const cap = new THREE.Mesh(capGeo, trackDynMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.3 })));
-      cap.position.z = isMushroom ? (comp.isClosed ? 14 : 9) : 10;
+      const capMat = trackDynMat(new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: isNo ? 0x16a34a : (isMushroom && !comp.isClosed ? 0xdc2626 : 0x000000),
+        emissiveIntensity: isNo ? 0.25 : (isMushroom && !comp.isClosed ? 0.55 : 0),
+        roughness: 0.28
+      }));
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.z = isMushroom ? (comp.isClosed ? 16 : 8.5) : 11.5;
+      cap.userData.skipXray = true;
+      ref.pbCap = cap;
+      ref.pbCapMat = capMat;
 
       if (isMushroom) {
-        const yRing = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(23, 23, 2, 24)), matSys.yellowGripMat);
+        const yRingMat = trackDynMat(new THREE.MeshStandardMaterial({
+          color: comp.isClosed ? 0xfacc15 : 0xef4444,
+          emissive: comp.isClosed ? 0x000000 : 0xdc2626,
+          emissiveIntensity: comp.isClosed ? 0 : 0.7,
+          roughness: 0.35
+        }));
+        const yRing = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(23, 23, 2.5, 24)), yRingMat);
         yRing.rotation.x = Math.PI / 2;
         yRing.position.z = 5.5;
+        yRing.userData.skipXray = true;
         pb.add(yRing);
+        ref.auRingMat = yRingMat;
       }
+
+      const legendTxt = isMushroom ? '🛑 AU طوارئ' : isNo ? '▶ S1 بدء' : '⏹ S0 إيقاف';
+      const legendHex = isMushroom ? '#991b1b' : isNo ? '#15803d' : '#b91c1c';
+      const legendPlate = new THREE.Mesh(
+        trackDynGeo(new THREE.PlaneGeometry(54, 11)),
+        getTermBadgeMat(legendTxt, legendHex)
+      );
+      legendPlate.position.set(0, -23.5, 5.6);
 
       const rearMech = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(36, 36, 14)), matSys.mechDarkMat);
       rearMech.position.z = -12;
-      pb.add(plate, bezel, cap, rearMech);
-      const isNo = comp.kind === 'pushbutton_no';
+      pb.add(plate, bezel, cap, legendPlate, rearMech);
       addRearSwitchTerminals(pb, [
         { x: 10, y: 12, z: -23.5, blkMat: isNo ? trackDynMat(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.35 })) : matSys.redInsulMat, badge: isNo ? '13' : '11', badgeHex: isNo ? '#15803d' : '#dc2626', badgeDy: 7 },
         { x: -10, y: -12, z: -23.5, blkMat: matSys.term1Mat, badge: isNo ? '14' : '12', badgeHex: '#ea580c', badgeDy: -7 }
       ]);
       grp.add(pb);
 
-      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(38, 60, 60)), matSys.hitMat);
+      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(52, 64, 64)), matSys.hitMat);
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
       grp.add(hitM);
       componentHits.push(hitM);
       return ref;
     }
 
-    if (comp.kind === 'pilot_green' || comp.kind === 'pilot_red') {
+    if (comp.kind === 'pilot_green' || comp.kind === 'pilot_red' || comp.kind === 'pilot_orange') {
       const pl = new THREE.Group();
       pl.rotation.y = Math.PI / 2;
       const base = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(50, 50, 10)), matSys.plateWhiteMat);
       const collar = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(14, 15, 6, 20)), matSys.chromeMat);
       collar.rotation.x = Math.PI / 2;
       collar.position.z = 7;
-      const hex = comp.kind === 'pilot_green' ? 0x22c55e : 0xef4444;
-      const lensMat = trackDynMat(new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.15, roughness: 0.2 }));
+      const hex = comp.kind === 'pilot_green' ? 0x22c55e : comp.kind === 'pilot_orange' ? 0xf97316 : 0xef4444;
+      const lensMat = trackDynMat(new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.2, roughness: 0.2 }));
       const lens = new THREE.Mesh(trackDynGeo(new THREE.SphereGeometry(12, 16, 12)), lensMat);
       lens.position.z = 11;
+      lens.userData.skipXray = true;
       const rear = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(30, 30, 12)), matSys.mechDarkMat);
       rear.position.z = -10;
-      pl.add(base, collar, lens, rear);
+      const lblTxt = comp.kind === 'pilot_green' ? '🟢 تشغيل RUN' : comp.kind === 'pilot_orange' ? '🟠 عطل LRD' : '🔴 توقف STOP';
+      const lblCol = comp.kind === 'pilot_green' ? '#15803d' : comp.kind === 'pilot_orange' ? '#c2410c' : '#b91c1c';
+      const tag = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(42, 10)), getTermBadgeMat(lblTxt, lblCol));
+      tag.position.set(0, -19.5, 5.5);
+      pl.add(base, collar, lens, rear, tag);
       addRearSwitchTerminals(pl, [
         { x: 8, y: 10, z: -21.5, blkMat: matSys.term1Mat, badge: 'X1', badgeHex: '#ea580c', badgeDy: 6.5 },
         { x: -8, y: -10, z: -21.5, blkMat: matSys.neutralCollarMat, badge: 'X2', badgeHex: '#1d4ed8', badgeDy: -6.5 }
@@ -1195,6 +1700,59 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       ref.lampDomeMat = lensMat;
 
       const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(34, 54, 54)), matSys.hitMat);
+      hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
+      grp.add(hitM);
+      componentHits.push(hitM);
+      return ref;
+    }
+
+    if (comp.kind === 'selector_2pos' || comp.kind === 'selector_3pos') {
+      const sel = new THREE.Group();
+      sel.rotation.y = Math.PI / 2;
+      const is3 = comp.kind === 'selector_3pos';
+      const plate = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(58, 58, 10)), matSys.plateWhiteMat);
+      const bezel = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(17, 18, 5, 22)), matSys.chromeMat);
+      bezel.rotation.x = Math.PI / 2;
+      bezel.position.z = 6.5;
+
+      const dialTxt = is3 ? '1   0   2' : '0     1';
+      const dialPlate = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(42, 12)), getTermBadgeMat(dialTxt, '#0f172a'));
+      dialPlate.position.set(0, 21, 5.4);
+
+      // Pivoting ergonomic rotary selector wing handle
+      const knobPivot = new THREE.Group();
+      knobPivot.position.set(0, 0, 10);
+      const baseHub = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(11, 12, 6, 18)), matSys.mechDarkMat);
+      baseHub.rotation.x = Math.PI / 2;
+      const wing = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(6, 26, 11)), matSys.mechDarkMat);
+      wing.position.set(0, 3, 4);
+      const pointer = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(2.4, 11, 1.5)), matSys.yellowGripMat);
+      pointer.position.set(0, 9.5, 9.8);
+      knobPivot.add(baseHub, wing, pointer);
+
+      const initAngle = is3 ? (-(comp.selectorPos ?? 0) * 0.72) : (comp.isClosed ? -0.65 : 0.65);
+      knobPivot.rotation.z = initAngle;
+      ref.selectorKnob = knobPivot;
+
+      const rearMech = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(38, 38, 14)), matSys.mechDarkMat);
+      rearMech.position.z = -12;
+      sel.add(plate, bezel, dialPlate, knobPivot, rearMech);
+
+      if (is3) {
+        addRearSwitchTerminals(sel, [
+          { x: 0, y: 13, z: -23.5, blkMat: matSys.redInsulMat, badge: '13', badgeHex: '#dc2626', badgeDy: 7 },
+          { x: 12, y: -13, z: -23.5, blkMat: matSys.term1Mat, badge: '14', badgeHex: '#ea580c', badgeDy: -7 },
+          { x: -12, y: -13, z: -23.5, blkMat: trackDynMat(new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.35 })), badge: '24', badgeHex: '#7e22ce', badgeDy: -7 }
+        ]);
+      } else {
+        addRearSwitchTerminals(sel, [
+          { x: 10, y: 12, z: -23.5, blkMat: matSys.redInsulMat, badge: '13', badgeHex: '#dc2626', badgeDy: 7 },
+          { x: -10, y: -12, z: -23.5, blkMat: matSys.term1Mat, badge: '14', badgeHex: '#ea580c', badgeDy: -7 }
+        ]);
+      }
+      grp.add(sel);
+
+      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(52, 64, 64)), matSys.hitMat);
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
       grp.add(hitM);
       componentHits.push(hitM);
@@ -1257,6 +1815,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         trackDynGeo(new THREE.SphereGeometry(20, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55)),
         domeMat
       );
+      dome.userData.skipXray = true;
       dome.rotation.x = Math.PI / 2;
       dome.position.set(0, 3, 7);
       const capNut = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(3.2, 3.2, 4, 12)), matSys.chromeMat);
@@ -1297,20 +1856,21 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         fin.position.z = fz;
         grp.add(fin);
       }
-      // Open industrial bornier (terminal block) with 3 real vertical U1/V1/W1 brass studs + PE earth bolt
-      const tbFloor = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(24, 6, 38)), matSys.mechDarkMat);
-      tbFloor.position.set(10, 31, 0);
-      const tbRimL = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(26, 10, 3)), mMat); tbRimL.position.set(10, 33, 19);
-      const tbRimR = tbRimL.clone(); tbRimR.position.set(10, 33, -19);
-      const tbRimBack = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(3, 10, 38)), mMat); tbRimBack.position.set(-2, 33, 0);
+      // Open industrial bornier (terminal block) with U1/V1/W1 + PE studs side-by-side inside top terminal box
+      const tbFloor = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(24, 6, 46)), matSys.mechDarkMat);
+      tbFloor.position.set(10, 31, -1);
+      const tbRimL = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(26, 10, 3)), mMat); tbRimL.position.set(10, 33, 22);
+      const tbRimR = tbRimL.clone(); tbRimR.position.set(10, 33, -24);
+      const tbRimBack = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(3, 10, 46)), mMat); tbRimBack.position.set(-2, 33, -1);
       grp.add(tbFloor, tbRimL, tbRimR, tbRimBack);
 
       [
-        { z: 12, lbl: 'U1', hex: '#b91c1c' },
-        { z: 0, lbl: 'V1', hex: '#78350f' },
-        { z: -12, lbl: 'W1', hex: '#1e293b' }
+        { z: 14, lbl: 'U1', hex: '#b91c1c', colMat: matSys.brassMat },
+        { z: 4, lbl: 'V1', hex: '#78350f', colMat: matSys.brassMat },
+        { z: -6, lbl: 'W1', hex: '#1e293b', colMat: matSys.brassMat },
+        { z: -16, lbl: 'PE', hex: '#15803d', colMat: trackDynMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.35 })) }
       ].forEach((st) => {
-        const stud = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(2.1, 2.1, 8, 12)), matSys.brassMat);
+        const stud = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(2.1, 2.1, 8, 12)), st.colMat);
         stud.position.set(10, 35, st.z);
         const nut = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(3.2, 3.2, 2.2, 6)), matSys.screwMetalMat);
         nut.position.set(10, 38, st.z);
@@ -1322,27 +1882,31 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         grp.add(stud, nut, hole, lbl);
       });
 
-      const peLug = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(8, 6, 8)), matSys.brassMat);
-      peLug.position.set(20, -16, 28);
-      const peCollar = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(2.4, 2.4, 2, 12)), trackDynMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.35 })));
-      peCollar.position.set(20, -18, 28);
-      const peLbl = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(7.5, 3.8)), getTermBadgeMat('PE', '#15803d'));
-      peLbl.rotation.y = Math.PI / 2;
-      peLbl.position.set(24.8, -16, 28);
-      grp.add(peLug, peCollar, peLbl);
+      const motPlate = new THREE.Mesh(trackDynGeo(new THREE.PlaneGeometry(40, 12)), getTermBadgeMat('⚙ M3~ 400V صنعة 2', '#0f172a'));
+      motPlate.rotation.y = Math.PI / 2;
+      motPlate.position.set(30.8, 0, 0);
+      grp.add(motPlate);
 
+      const shaft = new THREE.Mesh(trackDynGeo(new THREE.CylinderGeometry(6, 6, 18, 16)), matSys.chromeMat);
+      shaft.rotation.x = Math.PI / 2;
+      shaft.position.set(0, 0, 38);
       const rotor = new THREE.Group();
-      rotor.position.set(22, 0, 35);
-      const blade1 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(4, 42, 4)), matSys.yellowGripMat);
-      const blade2 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(42, 4, 4)), matSys.yellowGripMat);
+      rotor.position.set(0, 0, 44);
+      const blade1 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(4, 38, 3)), matSys.yellowGripMat);
+      const blade2 = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(38, 4, 3)), matSys.yellowGripMat);
       rotor.add(blade1, blade2);
-      grp.add(housing, rotor);
+      grp.add(housing, shaft, rotor);
       ref.motorRotor = rotor;
 
-      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(60, 74, 82)), matSys.hitMat);
+      const hitM = new THREE.Mesh(trackDynGeo(new THREE.BoxGeometry(66, 76, 92)), matSys.hitMat);
       hitM.userData.workshopComp = { id: comp.id, kind: comp.kind };
       grp.add(hitM);
       componentHits.push(hitM);
+
+      const motInt = buildMotorInternalMechanism({ originOffset: [0, 0, 0] });
+      motInt.group.visible = wireXrayEnabled;
+      grp.add(motInt.group);
+      ref.internals = [motInt];
       return ref;
     }
 
@@ -1426,15 +1990,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   }
 
   function applyShadowsToGroup(grp) {
-    grp.traverse((obj) => {
-      if (obj.isMesh && obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        const isTransparentOrBasic = mats.some((m) => m.transparent || m.visible === false || m.isMeshBasicMaterial);
-        const skipMobileShadow = isMobile && (obj.isInstancedMesh || obj.geometry?.type === 'TubeGeometry');
-        obj.castShadow = !isTransparentOrBasic && !skipMobileShadow;
-        obj.receiveShadow = !mats.some((m) => m.visible === false || m.isMeshBasicMaterial);
-      }
-    });
+    applySmallPartShadowCulling(grp, { minRadiusMm: 7.5, isMobile });
   }
 
   applyShadowsToGroup(rigRoot);
@@ -1447,6 +2003,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     dynMats = [];
 
     clearDynamicGroup(dynamicCompGroup);
+    clearDynamicGroup(indDoorCompGroup);
     clearDynamicGroup(dynamicWiresGroup);
     clearDynamicGroup(dynamicSlotsGroup);
     clearDynamicGroup(dynamicTermsGroup);
@@ -1462,6 +2019,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     grommetHits.length = 0;
     wireTracks.length = 0;
     wireTubeMeshes.clear();
+    doorWireMeshes = [];
 
     const sevRank = { error: 0, non_conforme: 1, warning: 1, suggestion: 2 };
     const wireSeverityMap = new Map();
@@ -1483,11 +2041,42 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     const terminals = engine.getTerminals();
     const wires = engine.getWires();
 
+    const trackedInternalObjs = new Set();
+    const trackInternalHierarchy = (rootObj) => {
+      if (!rootObj) return;
+      rootObj.traverse((obj) => {
+        if (obj.geometry && !trackedInternalObjs.has(obj.geometry)) {
+          trackedInternalObjs.add(obj.geometry);
+          trackDynGeo(obj.geometry);
+        }
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const m of mats) {
+          if (m && !trackedInternalObjs.has(m)) {
+            trackedInternalObjs.add(m);
+            trackDynMat(m);
+          }
+          if (m?.map && !trackedInternalObjs.has(m.map)) {
+            trackedInternalObjs.add(m.map);
+            trackDynMat(m.map);
+          }
+        }
+      });
+    };
+
     for (const c of comps) {
       const visual = buildComponentVisual(c);
-      const pos = getComponentWorldPos(c, comps);
-      visual.group.position.set(...pos);
-      dynamicCompGroup.add(visual.group);
+      if (Array.isArray(visual.internals)) {
+        visual.internals.forEach((ic) => trackInternalHierarchy(ic?.group));
+      }
+      if (enclosureMode === 'industrial' && isDoorMountedZone(c, comps, enclosureMode)) {
+        const closedPos = getComponentWorldPos(c, comps, 'industrial', 0);
+        visual.group.position.set(closedPos[0] - indCab.frontX, closedPos[1] - indCab.doorPivotY, closedPos[2] - indCab.hingeZ);
+        indDoorCompGroup.add(visual.group);
+      } else {
+        const pos = getComponentWorldPos(c, comps, enclosureMode, 0);
+        visual.group.position.set(...pos);
+        dynamicCompGroup.add(visual.group);
+      }
       compVisuals.set(c.id, visual);
     }
 
@@ -1551,7 +2140,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       const startX = mainsSpec.blockPos[0] + feed.dx;
       const startZ = mainsSpec.blockPos[2] + feed.dz;
       const pathPts = feed.isEarth
-        ? [[startX, mainsSpec.entryY, startZ], [wp[0], mainsSpec.entryY, startZ], [wp[0], feed.bendY, startZ], [wp[0], feed.bendY, wp[2]], wp]
+        ? [[startX, mainsSpec.entryY, startZ], [-34.5, mainsSpec.entryY, startZ], [-34.5, feed.bendY, startZ], [-34.5, feed.bendY, wp[2]], [wp[0], feed.bendY, wp[2]], wp]
         : [[startX, mainsSpec.entryY, startZ], [startX, feed.bendY, startZ], [startX, feed.bendY, wp[2]], [wp[0], feed.bendY, wp[2]], wp];
       addChamferedOrthoWire(pathPts, feed.hex, feed.color, 1.65, null, false, false, null);
     }
@@ -1582,7 +2171,9 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         for (const [compId, rTerms] of rearByComp.entries()) {
           const comp = comps.find((c) => c.id === compId);
           if (!comp) continue;
-          const cp = getComponentWorldPos(comp, comps);
+          const doorOpenNow = enclosureMode === 'industrial' && Math.abs(engine.getDoorOpenAngle?.() ?? 0) > 0.4;
+          if (doorOpenNow && isDoorMountedZone(comp, comps, enclosureMode)) continue;
+          const cp = getComponentWorldPos(comp, comps, enclosureMode, engine.getDoorOpenAngle?.() ?? 0);
           const dirY = cp[1] >= -90 ? 1 : -1;
 
           for (const rt of rTerms) {
@@ -1664,12 +2255,25 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         const railIdx = def.mountZone === 'field_rail_1' ? 1 : 2;
         const padW = def.slotWidth * 74 + (def.slotWidth - 1) * 14;
         const slotGeo = trackDynGeo(new THREE.BoxGeometry(22, 70, padW));
+        const curDoorAngle = enclosureMode === 'industrial' ? (engine.getDoorOpenAngle?.() ?? 0) : 0;
         for (let i = 0; i <= FIELD_RAIL_SLOTS - def.slotWidth; i++) {
           if (!canUseSlot(i)) continue;
-          const pos = getFieldSlotWorldPos(railIdx, i, def.slotWidth, getMountXForKind(slotKind));
+          const basePos = getFieldSlotWorldPos(railIdx, i, def.slotWidth, getMountXForKind(slotKind, enclosureMode));
+          const pos = Math.abs(curDoorAngle) > 1e-4 ? rotateDoorPoint(basePos[0] + 8, basePos[1], basePos[2], curDoorAngle) : [basePos[0] + 8, basePos[1], basePos[2]];
           const pad = new THREE.Mesh(slotGeo, slotOpenMat);
-          pad.position.set(pos[0] + 8, pos[1], pos[2]);
+          pad.position.set(...pos);
+          if (Math.abs(curDoorAngle) > 1e-4) pad.rotation.y = curDoorAngle;
           pad.userData.workshopSlot = { zone: def.mountZone, index: i };
+          dynamicSlotsGroup.add(pad);
+          slotHits.push(pad);
+        }
+      } else if (def?.mountZone === 'motor_external') {
+        if (canUseSlot(0)) {
+          const slotGeo = trackDynGeo(new THREE.BoxGeometry(64, 68, 92));
+          const pos = getComponentWorldPos({ kind: slotKind, mountZone: 'motor_external', slotIndex: 0 }, comps, enclosureMode);
+          const pad = new THREE.Mesh(slotGeo, slotOpenMat);
+          pad.position.set(...pos);
+          pad.userData.workshopSlot = { zone: 'motor_external', index: 0 };
           dynamicSlotsGroup.add(pad);
           slotHits.push(pad);
         }
@@ -1678,7 +2282,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         for (const c of comps) {
           if (c.kind !== 'contactor_3p') continue;
           if (!canUseSlot(0, c.id)) continue;
-          const p = getComponentWorldPos(c, comps);
+          const p = getComponentWorldPos(c, comps, enclosureMode);
           const pad = new THREE.Mesh(padGeo, slotOpenMat);
           pad.position.set(
             def.mountZone === 'contactor_top' ? p[0] + 32 : p[0] + 4,
@@ -1719,10 +2323,10 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       const getWorldStadiumSet = (widthMm, isVertY) => {
         const key = `${widthMm}_${isVertY ? 'Y' : 'Z'}`;
         if (!worldSleeveCache.has(key)) {
-          const collarGeo = createStadiumExtrudeGeo(widthMm + 2.6, 14.2, 4.4);
-          const sleeveGeo = createStadiumExtrudeGeo(widthMm, 12.2, 14.5);
-          const throatGeo = createStadiumExtrudeGeo(Math.max(10, widthMm - 3.2), 8.6, 1.8);
-          const ringGeo = createStadiumRingGeo(widthMm + 0.6, 12.6, 1.35);
+          const collarGeo = trackDynGeo(createStadiumExtrudeGeo(widthMm + 2.6, 14.2, 4.4));
+          const sleeveGeo = trackDynGeo(createStadiumExtrudeGeo(widthMm, 12.2, 14.5));
+          const throatGeo = trackDynGeo(createStadiumExtrudeGeo(Math.max(10, widthMm - 3.2), 8.6, 1.8));
+          const ringGeo = trackDynGeo(createStadiumRingGeo(widthMm + 0.6, 12.6, 1.35));
           for (const g of [collarGeo, sleeveGeo, throatGeo, ringGeo]) {
             if (isVertY) {
               g.rotateX(Math.PI / 2);
@@ -1808,9 +2412,18 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
         diamInfo?.radius3D ?? 1.25,
         w.id,
         isSelWire,
-        w.useConduit,
+        enclosureMode !== 'industrial' && w.useConduit,
         wireSeverityMap.get(w.id) ?? null
       );
+      if (enclosureMode === 'industrial' && wireTubeMeshes.has(w.id)) {
+        const tf = engine.getTerminalById(w.fromTerminalId);
+        const tt = engine.getTerminalById(w.toTerminalId);
+        const cf = tf ? comps.find((x) => x.id === tf.componentId) : null;
+        const ct = tt ? comps.find((x) => x.id === tt.componentId) : null;
+        if (isDoorMountedZone(cf, comps, enclosureMode) || isDoorMountedZone(ct, comps, enclosureMode)) {
+          doorWireMeshes.push(wireTubeMeshes.get(w.id));
+        }
+      }
       const editablePts = w.orthoWaypoints || w.waypoints;
       if (isSelWire && !selectedTerminalId && showWireTerminals && Array.isArray(editablePts) && editablePts.length >= 2) {
         const handleVisGeo = trackDynGeo(new THREE.SphereGeometry(3.2, 10, 8));
@@ -1849,13 +2462,13 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
   const xraySaved = [];
   const xrayCloneMats = [];
 
-  function cloneGhostMaterial(orig) {
+  function cloneGhostMaterial(orig, targetOpacity = 0.22) {
     if (!orig) return orig;
-    if (Array.isArray(orig)) return orig.map(cloneGhostMaterial);
+    if (Array.isArray(orig)) return orig.map((m) => cloneGhostMaterial(m, targetOpacity));
     if (orig.visible === false) return orig;
     const g = orig.clone();
     g.transparent = true;
-    g.opacity = 0.22;
+    g.opacity = targetOpacity;
     g.depthWrite = false;
     xrayCloneMats.push(g);
     return g;
@@ -1873,19 +2486,36 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     }
   }
 
+  const workboardMeshSet = new Set(workboardMeshes);
+
   function applyWireXrayToScene(enabled) {
     clearSavedXray();
+    for (const ref of compVisuals.values()) {
+      if (Array.isArray(ref.internals)) {
+        for (const intCtrl of ref.internals) {
+          if (intCtrl?.group) intCtrl.group.visible = Boolean(enabled);
+        }
+      }
+    }
     if (!enabled) return;
-    [dynamicCompGroup, tableauGroup].forEach((rootGrp) => {
+    const ghostMesh = (obj, opacity) => {
+      if (!obj.isMesh || !obj.material) return;
+      if (obj.userData?.isInternalMechanism || obj.userData?.skipXray) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      if (mats.every((m) => m.visible === false)) return;
+      xraySaved.push({ mesh: obj, origMat: obj.material, origCast: obj.castShadow, origRecv: obj.receiveShadow });
+      obj.material = cloneGhostMaterial(obj.material, opacity);
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    };
+    [dynamicCompGroup, tableauGroup, industrialCabinetGroup].forEach((rootGrp) => {
       rootGrp.traverse((obj) => {
-        if (!obj.isMesh || !obj.material) return;
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        if (mats.every((m) => m.visible === false)) return;
-        xraySaved.push({ mesh: obj, origMat: obj.material, origCast: obj.castShadow, origRecv: obj.receiveShadow });
-        obj.material = cloneGhostMaterial(obj.material);
-        obj.castShadow = false;
-        obj.receiveShadow = false;
+        const op = obj.userData?.isCabinetBackplane ? 0.04 : 0.22;
+        ghostMesh(obj, op);
       });
+    });
+    workboardMeshes.forEach((wb) => {
+      wb.traverse((obj) => ghostMesh(obj, 0.04));
     });
   }
 
@@ -1956,6 +2586,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     wireHits,
     wireHandleHits,
     grommetHits,
+    doorToggleHits,
     wirePlaneFrontMesh,
     wirePlaneRearMesh,
     rebuildSceneContent,
@@ -1976,8 +2607,27 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     isBoardVisible() {
       return boardVisible;
     },
-    setEnclosureCoverOpen(open) {
-      panelDoorGroup.visible = !open;
+    setEnclosureMode(mode) {
+      enclosureMode = mode === 'industrial' ? 'industrial' : 'domestic';
+      const isInd = enclosureMode === 'industrial';
+      tableauGroup.visible = !isInd;
+      industrialCabinetGroup.visible = isInd;
+      panelDoorGroup.visible = !isInd && !indCoverOpen;
+      indDoorPivot.visible = isInd;
+    },
+    setEnclosureCoverOpen(open, immediate = false) {
+      indCoverOpen = Boolean(open);
+      const isInd = enclosureMode === 'industrial';
+      panelDoorGroup.visible = !isInd && !indCoverOpen;
+      indDoorPivot.visible = isInd;
+      indTargetDoorAngle = indCoverOpen ? IND_DOOR_OPEN_RAD : 0;
+      if (immediate || Math.abs(indTargetDoorAngle - indDoorPivot.rotation.y) <= 0.008) {
+        indDoorPivot.rotation.y = indTargetDoorAngle;
+        doorWireMeshes.forEach((m) => { m.visible = true; });
+      } else if (isInd) {
+        doorWireMeshes.forEach((m) => { m.visible = false; });
+      }
+      return indTargetDoorAngle;
     },
     positionScrewdriverAt(termPosWorld = null, isRear = false, spinRad = 0) {
       if (!termPosWorld) {
@@ -1995,10 +2645,21 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
     },
     applyTelemetry(telemetry, branchCurrents, dt, flowEnabled = true) {
       let animMoving = false;
+      let doorSettledAngle = null;
+      if (enclosureMode === 'industrial') {
+        const dDoor = indTargetDoorAngle - indDoorPivot.rotation.y;
+        if (Math.abs(dDoor) > 0.008) {
+          indDoorPivot.rotation.y += dDoor * Math.min(1, Math.max(0.22, dt * 11));
+          animMoving = true;
+        } else if (indDoorPivot.rotation.y !== indTargetDoorAngle) {
+          indDoorPivot.rotation.y = indTargetDoorAngle;
+          doorSettledAngle = indTargetDoorAngle;
+        }
+      }
       for (const [id, ref] of compVisuals.entries()) {
         const comp = ref.comp;
         if (comp.kind === 'rcd_main' || comp.kind === 'rcd_4p' || comp.kind === 'mcb_1pn' || comp.kind === 'mcb_3p') {
-          const targetRot = comp.isClosed && !comp.tripped ? 0 : Math.PI / 2;
+          const targetRot = comp.isClosed && !comp.tripped ? 0 : BREAKER_LEVER_OFF_ROT_Z;
           const subs = ref.group.userData.subLevers ?? (ref.lever ? [ref.lever] : []);
           subs.forEach((lv) => {
             const diff = targetRot - lv.rotation.z;
@@ -2009,6 +2670,34 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
               lv.rotation.z = targetRot;
             }
           });
+          if (wireXrayEnabled && Array.isArray(ref.internals)) {
+            const totalA = Math.abs(telemetry.mainsCurrentA ?? 0);
+            const thermRatio = Math.min(1, Math.max(0, (comp.thermalLoadPercent ?? 0) / 100));
+            const leakMa = Math.abs(telemetry.residualCurrentMa ?? 0);
+            for (const intCtrl of ref.internals) {
+              if (comp.kind === 'rcd_main' || comp.kind === 'rcd_4p') {
+                intCtrl.update({
+                  isClosed: comp.isClosed,
+                  tripped: comp.tripped,
+                  residualMa: leakMa,
+                  testPressed: false,
+                  dt
+                });
+              } else {
+                intCtrl.update({
+                  isClosed: comp.isClosed,
+                  tripped: comp.tripped,
+                  currentA: totalA,
+                  thermalRatio: thermRatio,
+                  shortCircuit: Boolean(telemetry.shortCircuitFault),
+                  dt
+                });
+              }
+            }
+            if (comp.tripped || leakMa > 5 || thermRatio > 0.05 || telemetry.shortCircuitFault) {
+              animMoving = true;
+            }
+          }
         } else if (ref.jBoxLidGroup) {
           ref.jBoxLidGroup.visible = !comp.lidOpen;
         } else if (ref.rocker1) {
@@ -2026,8 +2715,32 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
             } else ref.rocker2.rotation.x = t2;
             if (ref.ind2Mat) ref.ind2Mat.emissiveIntensity = comp.secondaryClosed ? 1.2 : 0.25;
           }
-        } else if (comp.kind === 'telerupteur' && ref.tlFlagMat) {
-          ref.tlFlagMat.color.setHex(comp.isClosed ? 0x22c55e : 0xf97316);
+        } else if (comp.kind === 'telerupteur') {
+          if (ref.lever) {
+            const targetRot = comp.isClosed ? 0 : BREAKER_LEVER_OFF_ROT_Z;
+            const diff = targetRot - ref.lever.rotation.z;
+            if (Math.abs(diff) > 0.002) {
+              ref.lever.rotation.z += diff * Math.min(1, dt * 14);
+              animMoving = true;
+            } else {
+              ref.lever.rotation.z = targetRot;
+            }
+          }
+          if (ref.tlFlagMat) {
+            ref.tlFlagMat.color.setHex(comp.isClosed ? 0x22c55e : 0xf97316);
+            ref.tlFlagMat.emissive.setHex(comp.isClosed ? 0x16a34a : 0x000000);
+            ref.tlFlagMat.emissiveIntensity = comp.isClosed ? 0.45 : 0;
+          }
+          if (wireXrayEnabled && Array.isArray(ref.internals)) {
+            for (const intCtrl of ref.internals) {
+              intCtrl.update({
+                isClosed: comp.isClosed,
+                coilEnergized: Boolean(telemetry.telerupteurCoilEnergized?.[id] ?? comp.prevCoilEnergized),
+                loadCurrentA: Math.abs(telemetry.totalCurrentA ?? 0),
+                dt
+              });
+            }
+          }
         } else if (comp.kind === 'minuterie' && ref.minFlagMat) {
           const rem = telemetry.timerRemaining?.[id] ?? 0;
           const on = Boolean(comp.secondaryClosed || rem > 0);
@@ -2047,10 +2760,72 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
           }
         } else if (comp.kind === 'contactor_3p' && ref.armature) {
           const closed = Boolean(telemetry.contactorEnergized[id]);
-          ref.armature.position.x = closed ? 30 : 34.5;
+          const targetArmX = closed ? 30 : 34.5;
+          const dArm = targetArmX - ref.armature.position.x;
+          if (Math.abs(dArm) > 0.05) {
+            ref.armature.position.x += dArm * Math.min(1, dt * 18);
+            animMoving = true;
+          } else {
+            ref.armature.position.x = targetArmX;
+          }
           ref.armature.material.color.setHex(closed ? 0x22c55e : 0x38bdf8);
+          if (wireXrayEnabled && Array.isArray(ref.internals)) {
+            for (const intCtrl of ref.internals) intCtrl.update({ isClosed: closed, dt });
+            if (Math.abs(dArm) > 0.05 || closed) animMoving = true;
+          }
         } else if (comp.kind === 'thermal_relay_lrd' && ref.tripFlag) {
           ref.tripFlag.material.color.setHex(comp.tripped ? 0xef4444 : 0x22c55e);
+          if (wireXrayEnabled && Array.isArray(ref.internals)) {
+            const tr = telemetry.thermalLoadByComp?.[id] ?? comp.thermalRatio ?? 0;
+            for (const intCtrl of ref.internals) intCtrl.update({ thermalRatio: tr, tripped: comp.tripped, dt });
+            if (tr > 0.01) animMoving = true;
+          }
+        } else if (comp.kind === 'aux_delay_on') {
+          if (comp.energizedTimerSec > 0 && comp.energizedTimerSec < comp.delaySec) {
+            animMoving = true;
+          }
+        } else if (comp.kind === 'emergency_stop' && ref.pbCap) {
+          const targetZ = comp.isClosed ? 16.0 : 8.5;
+          const dzCap = targetZ - ref.pbCap.position.z;
+          if (Math.abs(dzCap) > 0.05) {
+            ref.pbCap.position.z += dzCap * Math.min(1, dt * 18);
+            animMoving = true;
+          } else {
+            ref.pbCap.position.z = targetZ;
+          }
+          if (ref.pbCapMat) {
+            ref.pbCapMat.emissive.setHex(comp.isClosed ? 0x000000 : 0xdc2626);
+            ref.pbCapMat.emissiveIntensity = comp.isClosed ? 0 : 0.45 + 0.35 * Math.abs(Math.sin(performance.now() * 0.008));
+            if (!comp.isClosed) animMoving = true;
+          }
+          if (ref.auRingMat) {
+            ref.auRingMat.color.setHex(comp.isClosed ? 0xfacc15 : 0xef4444);
+            ref.auRingMat.emissive.setHex(comp.isClosed ? 0x000000 : 0xdc2626);
+            ref.auRingMat.emissiveIntensity = comp.isClosed ? 0 : 0.65;
+          }
+        } else if ((comp.kind === 'pushbutton_no' || comp.kind === 'pushbutton_nc') && ref.pbCap) {
+          const pressed = comp.kind === 'pushbutton_no' ? Boolean(comp.isClosed) : !comp.isClosed;
+          const targetZ = pressed ? 7.5 : 11.5;
+          const dzCap = targetZ - ref.pbCap.position.z;
+          if (Math.abs(dzCap) > 0.05) {
+            ref.pbCap.position.z += dzCap * Math.min(1, dt * 20);
+            animMoving = true;
+          } else {
+            ref.pbCap.position.z = targetZ;
+          }
+        } else if (comp.kind === 'selector_2pos' || comp.kind === 'selector_3pos') {
+          if (ref.selectorKnob) {
+            const targetSel = comp.kind === 'selector_3pos'
+              ? -(comp.selectorPos ?? 0) * 0.72
+              : (comp.isClosed ? -0.65 : 0.65);
+            const diffSel = targetSel - ref.selectorKnob.rotation.z;
+            if (Math.abs(diffSel) > 0.002) {
+              ref.selectorKnob.rotation.z += diffSel * Math.min(1, dt * 16);
+              animMoving = true;
+            } else {
+              ref.selectorKnob.rotation.z = targetSel;
+            }
+          }
         } else if (comp.kind === 'lamp_e27' && ref.lampDomeMat) {
           const lit = telemetry.lampLitRatio[id] ?? 0;
           ref.lampDomeMat.emissiveIntensity = lit * 1.15;
@@ -2061,7 +2836,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
             ref.lampReflMat.emissive.setHex(0xfde047);
             ref.lampReflMat.emissiveIntensity = lit * 0.35;
           }
-        } else if ((comp.kind === 'pilot_green' || comp.kind === 'pilot_red') && ref.lampDomeMat) {
+        } else if ((comp.kind === 'pilot_green' || comp.kind === 'pilot_red' || comp.kind === 'pilot_orange') && ref.lampDomeMat) {
           const lit = telemetry.lampLitRatio[id] ?? 0;
           ref.lampDomeMat.emissiveIntensity = 0.12 + lit * 2.2;
         } else if (comp.kind === 'motor_3p' && ref.motorRotor) {
@@ -2070,6 +2845,9 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
             motorSpinAngle += dt * (dir === 'reverse' ? -9.5 : 9.5);
             ref.motorRotor.rotation.z = motorSpinAngle;
             animMoving = true;
+          }
+          if (wireXrayEnabled && Array.isArray(ref.internals)) {
+            for (const intCtrl of ref.internals) intCtrl.update({ direction: dir, dt });
           }
         }
       }
@@ -2099,7 +2877,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       amberBeadInst.count = amberCount;
       if (blueCount > 0) blueBeadInst.instanceMatrix.needsUpdate = true;
       if (amberCount > 0) amberBeadInst.instanceMatrix.needsUpdate = true;
-      return { animMoving, hasFlow: blueCount > 0 || amberCount > 0 };
+      return { animMoving, hasFlow: blueCount > 0 || amberCount > 0, doorSettledAngle };
     },
     dispose() {
       clearSavedXray();
@@ -2108,6 +2886,7 @@ export async function buildWorkshopScene({ parentGroup, matSys }) {
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
       atlasTex.dispose();
+      try { dracoLoader.dispose(); } catch (_) {}
     }
   };
 }

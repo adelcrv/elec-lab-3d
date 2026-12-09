@@ -15,6 +15,10 @@ import { buildJBoxBoxEnclosure, createWago221Visual } from './prefabs/wagoAndJBo
 import { buildE27LampRig } from './prefabs/fieldDevicesFactory.js';
 import { ASSETS_MANIFEST } from '../config/assetsManifest.js';
 import { drawSanaaBrandMark } from './sanaaBrandStamp.js';
+import {
+  buildMcbInternalMechanism,
+  buildRcdInternalMechanism
+} from './prefabs/breakerInternalsFactory.js';
 
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath(ASSETS_MANIFEST.dracoDecoderPath);
@@ -32,12 +36,12 @@ function drawUpperCanvas() {
     subColor: '#f59e0b'
   });
   ctx.fillStyle = '#1f2937';
-  ctx.font = '800 108px Arial, sans-serif';
+  ctx.font = '800 108px "Oswald", Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('SN2-MCB', 42, 224);
   ctx.fillStyle = '#111827';
-  ctx.font = '900 128px Arial, sans-serif';
+  ctx.font = '900 128px "Oswald", Arial, sans-serif';
   ctx.fillText('C10', 735, 212);
   return c;
 }
@@ -50,18 +54,18 @@ function drawBreakerLowerCanvas(lowerCanvas, customLabel) {
   ctx.lineWidth = 10;
   ctx.strokeRect(42, 34, 290, 118);
   ctx.fillStyle = '#111827';
-  ctx.font = '800 84px Arial, sans-serif';
+  ctx.font = '800 84px "Oswald", Arial, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.fillText('4500', 64, 96);
 
   ctx.strokeRect(354, 72, 74, 80);
-  ctx.font = '800 54px Arial, sans-serif';
+  ctx.font = '800 54px "Oswald", Arial, sans-serif';
   ctx.fillText('3', 376, 114);
 
-  ctx.font = '700 66px Arial, sans-serif';
+  ctx.font = '700 66px "Oswald", Arial, sans-serif';
   ctx.fillText('230 V~', 42, 222);
   ctx.fillStyle = '#374151';
-  ctx.font = '700 58px monospace';
+  ctx.font = '700 56px "JetBrains Mono", monospace';
   ctx.fillText('4067 71', 42, 304);
 
   ctx.fillStyle = '#1f2937';
@@ -683,6 +687,13 @@ export async function buildBreakerAndRcd({ scene, matSys, addTerminalScrew, init
 
   const box = new THREE.Box3().setFromObject(bodyMesh);
   const center = box.getCenter(new THREE.Vector3());
+  const mcbInternals = buildMcbInternalMechanism({
+    originOffset: [center.x + 2.5, center.y, center.z],
+    includeNeutralPole: true
+  });
+  mcbInternals.group.visible = false;
+  breakerGroup.add(mcbInternals.group);
+
   breakerGroup.position.sub(center).add(new THREE.Vector3(43, 210, -24));
   scene.add(breakerGroup);
 
@@ -776,11 +787,19 @@ export async function buildBreakerAndRcd({ scene, matSys, addTerminalScrew, init
   rcdGroup.add(createDecalMesh([31.7, -8.5, 17.0], [31.7, -8.5, -17.0], [31.05, -20.6, 17.0], [31.05, -20.6, -17.0], drawRcdLowerCanvas(), 0.1).mesh);
   rcdGroup.add(createDecalMesh([15.4, 29.0, 11.0], [15.4, 29.0, 7.0], [15.4, 24.0, 11.0], [15.4, 24.0, 7.0], nCanvas, 0.08).mesh);
   rcdGroup.add(createDecalMesh([15.4, -24.0, 11.0], [15.4, -24.0, 7.0], [15.4, -29.0, 11.0], [15.4, -29.0, 7.0], nCanvas, 0.08).mesh);
+
+  const rcdInternals = buildRcdInternalMechanism({
+    originOffset: [0, 0, 0],
+    depthZ: 36
+  });
+  rcdInternals.group.visible = false;
+  rcdGroup.add(rcdInternals.group);
+
   scene.add(rcdGroup);
 
   return {
-    breakerGroup, leverGroup, lowerDecal, renderLowerCanvas,
-    rcdGroup, rcdLeverPivot, rcdTestGroup,
+    breakerGroup, leverGroup, lowerDecal, renderLowerCanvas, mcbInternals,
+    rcdGroup, rcdLeverPivot, rcdTestGroup, rcdInternals,
     screwdriverGroup, PARK_POS, PARK_QUAT
   };
 }
@@ -1017,8 +1036,8 @@ export function buildSwitches({ circuit1Group, circuit2Group, circuit3Group, mat
   return {
     wallSwitchGroup, rockerGroup, rockerIndicatorMat,
     wallDoubleSwitchGroup, dblRocker1Group, dblRocker2Group, dblInd1Mat, dblInd2Mat,
-    vv1RockerGroup: vv1Unit?.rocker, vv1IndMat: vv1Unit?.indMat,
-    vv2RockerGroup: vv2Unit?.rocker, vv2IndMat: vv2Unit?.indMat,
+    vv1Group: vv1Unit?.group, vv1RockerGroup: vv1Unit?.rocker, vv1IndMat: vv1Unit?.indMat,
+    vv2Group: vv2Unit?.group, vv2RockerGroup: vv2Unit?.rocker, vv2IndMat: vv2Unit?.indMat,
     drawSwitchLogoCanvas, swLogoTex
   };
 }

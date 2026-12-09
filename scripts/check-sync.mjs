@@ -60,7 +60,11 @@ const assetUrls = [
   ASSETS_MANIFEST.textures.atlas,
   ...ASSETS_MANIFEST.textures.modelecFiles.map((f) => `${ASSETS_MANIFEST.textures.modelecBaseDir}${f}`),
   ...Object.values(ASSETS_MANIFEST.branding),
-  ...Object.values(ASSETS_MANIFEST.edu)
+  ...Object.values(ASSETS_MANIFEST.edu),
+  ...Object.values(ASSETS_MANIFEST.fonts ?? {}),
+  `${ASSETS_MANIFEST.dracoDecoderPath}draco_decoder.js`,
+  `${ASSETS_MANIFEST.dracoDecoderPath}draco_wasm_wrapper.js`,
+  `${ASSETS_MANIFEST.dracoDecoderPath}draco_decoder.wasm`
 ];
 
 for (const url of assetUrls) {
@@ -71,10 +75,32 @@ for (const url of assetUrls) {
   }
 }
 
-// 3. Syntax check every ESM JS file under src/
+// 3. Syntax check every ESM JS / MJS file under src/, scripts/, and capacitor/scripts/
 const jsFiles = walkFiles(path.join(root, 'src'), '.js');
 for (const jf of jsFiles) {
   execFileSync(process.execPath, ['--check', jf], { stdio: 'inherit' });
 }
+const scriptFiles = [
+  ...walkFiles(path.join(root, 'scripts'), '.mjs'),
+  ...walkFiles(path.join(root, 'capacitor', 'scripts'), '.mjs')
+].filter((f) => !f.endsWith('convert-legrand-glb-to-dae.mjs'));
+for (const sf of scriptFiles) {
+  execFileSync(process.execPath, ['--check', sf], { stdio: 'inherit' });
+}
 
-console.log(`CHECK_SYNC_OK (core_parity=${tsFiles.length}, manifest_assets=${assetUrls.length}, js_syntax_checked=${jsFiles.length})`);
+// 4. Verify PWA manifest.webmanifest exists and is valid JSON with local icon paths
+const manifestPath = path.join(root, 'manifest.webmanifest');
+if (!fs.existsSync(manifestPath)) {
+  console.error('MISSING_MANIFEST: manifest.webmanifest not found at project root');
+  process.exit(1);
+}
+const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+for (const icon of manifestJson.icons ?? []) {
+  const iconPath = path.resolve(root, String(icon.src || '').replace(/^\.\//, ''));
+  if (!fs.existsSync(iconPath)) {
+    console.error(`MISSING_MANIFEST_ICON: ${icon.src} -> ${iconPath}`);
+    process.exit(1);
+  }
+}
+
+console.log(`CHECK_SYNC_OK (core_parity=${tsFiles.length}, manifest_assets=${assetUrls.length}, js_syntax_checked=${jsFiles.length + scriptFiles.length})`);

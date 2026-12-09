@@ -1,6 +1,6 @@
 import { DIN_TOTAL_SLOTS, FIELD_RAIL_SLOTS, getWireRadiusMm } from './workshopTypes.js';
 import { BOARD_LAYOUT_CONSTANTS, getDeviceSpec } from './deviceRegistry.js';
-import { BOARD_LAYOUT, getDriviaStaticAABBs, getMainsSupplySpec } from './boardLayout.js';
+import { BOARD_LAYOUT, getDriviaStaticAABBs, getIndustrialCabinetSpec, getMainsSupplySpec } from './boardLayout.js';
 import { injectSemicircularHopOvers, stripHopOverArcs } from '../core-js/engine/wireHopOvers.js';
 
 export const BOARD_CENTER_Z = BOARD_LAYOUT_CONSTANTS.BOARD_CENTER_Z;
@@ -12,8 +12,46 @@ export const FIELD_SLOT_PITCH_MM = BOARD_LAYOUT_CONSTANTS.FIELD_SLOT_PITCH_MM;
 export const FIELD_RAIL_1_Y = BOARD_LAYOUT_CONSTANTS.FIELD_RAIL_1_Y;
 export const FIELD_RAIL_2_Y = BOARD_LAYOUT_CONSTANTS.FIELD_RAIL_2_Y;
 
-export function getMountXForKind(kind) {
-  return getDeviceSpec(kind)?.mountX ?? DIN_RAIL_X;
+export function isIndustrialCabinetContext(allComponents = [], enclosureMode = null) {
+  if (enclosureMode === 'industrial') return true;
+  if (enclosureMode === 'domestic') return false;
+  return (allComponents || []).some((c) => getDeviceSpec(c?.kind)?.industrial || c?.mountZone === 'motor_external');
+}
+
+export const DOOR_MOUNT_X = 76;
+
+export function isDoorMountedZone(comp, allComponents = [], enclosureMode = null) {
+  if (!isIndustrialCabinetContext(allComponents, enclosureMode)) return false;
+  if (comp?.mountZone !== 'field_rail_1' && comp?.mountZone !== 'field_rail_2') return false;
+  const spec = getDeviceSpec(comp?.kind);
+  return Boolean(spec?.industrial || comp?.kind === 'pushbutton_no' || comp?.kind === 'pushbutton_nc' || comp?.kind === 'emergency_stop');
+}
+
+export function rotateDoorVector(vx, vy, vz, angleRad = 0) {
+  if (!angleRad || Math.abs(angleRad) < 1e-4) return [vx, vy, vz];
+  const c = Math.cos(angleRad);
+  const s = Math.sin(angleRad);
+  return [vx * c + vz * s, vy, -vx * s + vz * c];
+}
+
+export function rotateDoorPoint(x, y, z, angleRad = 0, indCab = getIndustrialCabinetSpec()) {
+  if (!angleRad || Math.abs(angleRad) < 1e-4) return [x, y, z];
+  const dx = x - indCab.frontX;
+  const dz = z - indCab.hingeZ;
+  const [rx, ry, rz] = rotateDoorVector(dx, y, dz, angleRad);
+  return [indCab.frontX + rx, ry, indCab.hingeZ + rz];
+}
+
+export function getMountXForKind(kind, enclosureMode = null) {
+  const spec = getDeviceSpec(kind);
+  if (
+    enclosureMode === 'industrial' &&
+    (spec?.mountZone === 'field_rail_1' || spec?.mountZone === 'field_rail_2') &&
+    (spec?.industrial || kind === 'pushbutton_no' || kind === 'pushbutton_nc' || kind === 'emergency_stop')
+  ) {
+    return DOOR_MOUNT_X;
+  }
+  return spec?.mountX ?? DIN_RAIL_X;
 }
 
 export function getDinSlotWorldPos(slotIndex, slotWidth) {
@@ -35,25 +73,31 @@ export function getEarthSlotWorldPos(slotIndex = 1) {
   return [BOARD_LAYOUT.rails.earthRailX, BOARD_LAYOUT.rails.earthRailY, zPositions[idx]];
 }
 
-export function getComponentWorldPos(comp, allComponents = []) {
+export function getComponentWorldPos(comp, allComponents = [], enclosureMode = null, doorOpenAngle = 0) {
+  const effMode = isIndustrialCabinetContext(allComponents, enclosureMode) ? 'industrial' : 'domestic';
   if (comp.kind === 'busbar_pe') {
     return getEarthSlotWorldPos(comp.slotIndex ?? 1);
+  }
+  if (comp.mountZone === 'motor_external') {
+    return [14, -352, BOARD_CENTER_Z];
   }
   if (comp.mountZone === 'din_rail') {
     return getDinSlotWorldPos(comp.slotIndex, comp.slotWidth);
   }
   if (comp.mountZone === 'field_rail_1') {
-    return getFieldSlotWorldPos(1, comp.slotIndex, comp.slotWidth, getMountXForKind(comp.kind));
+    const base = getFieldSlotWorldPos(1, comp.slotIndex, comp.slotWidth, getMountXForKind(comp.kind, effMode));
+    return effMode === 'industrial' && Math.abs(doorOpenAngle) > 1e-4 ? rotateDoorPoint(...base, doorOpenAngle) : base;
   }
   if (comp.mountZone === 'field_rail_2') {
-    return getFieldSlotWorldPos(2, comp.slotIndex, comp.slotWidth, getMountXForKind(comp.kind));
+    const base = getFieldSlotWorldPos(2, comp.slotIndex, comp.slotWidth, getMountXForKind(comp.kind, effMode));
+    return effMode === 'industrial' && Math.abs(doorOpenAngle) > 1e-4 ? rotateDoorPoint(...base, doorOpenAngle) : base;
   }
   if (comp.mountZone === 'contactor_bottom' || comp.mountZone === 'contactor_top') {
     const parent = allComponents.find((c) => c.id === comp.attachedToId);
     const parentPos = parent ? getDinSlotWorldPos(parent.slotIndex, parent.slotWidth) : [DIN_RAIL_X, DIN_RAIL_Y, 0];
     if (comp.mountZone === 'contactor_bottom') {
-      // Sits flush directly below contactor_3p bottom (-41.5): -41.5 - 22.5 = -64
-      return [parentPos[0], parentPos[1] - 64, parentPos[2]];
+      // Sits below contactor bottom wiring ledge (y=156.5) with 7mm wire clearance above LRD plastic (maxY=149.5)
+      return [parentPos[0], parentPos[1] - 67, parentPos[2]];
     }
     // Snaps cleanly onto front auxiliary clip of contactor_3p
     return [parentPos[0] + 38, parentPos[1] + 4, parentPos[2]];
@@ -138,7 +182,7 @@ export function getFrontPopOutWorldPos(term, comp, allComponents = [], siblingRe
   const bz = cp[2] + spanZ * 0.5 - idx * pitchZ;
   const dirY = cp[1] >= -90 ? 1 : -1;
   const badgeY = cp[1] + dirY * 45;
-  const frontX = 28;
+  const frontX = cp[0] >= 40 ? cp[0] + 18 : 28;
   return [frontX, badgeY, bz];
 }
 
@@ -366,21 +410,46 @@ function getHalfExtentsForKind(kind) {
   return getDeviceSpec(kind)?.halfExtents ?? { hx: 16, hy: 36, hz: 36, ox: 0 };
 }
 
-export function buildComponentAABBs(allComponents, includeDriviaCad = true) {
+export function buildComponentAABBs(allComponents, includeDriviaCad = null, enclosureMode = null, doorOpenAngle = 0) {
+  const isIndCab = isIndustrialCabinetContext(allComponents, enclosureMode);
   const compBoxes = allComponents.map((comp) => {
-    const [cx, cy, cz] = getComponentWorldPos(comp, allComponents);
+    const mode = isIndCab ? 'industrial' : 'domestic';
+    const [cx, cy, cz] = getComponentWorldPos(comp, allComponents, mode, doorOpenAngle);
     const dims = getHalfExtentsForKind(comp.kind);
+    const isRotDoor = Math.abs(doorOpenAngle) > 1e-4 && isDoorMountedZone(comp, allComponents, mode);
+    const c = isRotDoor ? Math.abs(Math.cos(doorOpenAngle)) : 1;
+    const s = isRotDoor ? Math.abs(Math.sin(doorOpenAngle)) : 0;
+    const effHx = isRotDoor ? (dims.hx * c + dims.hz * s) : dims.hx;
+    const effHz = isRotDoor ? (dims.hx * s + dims.hz * c) : dims.hz;
+    const effOx = isRotDoor ? dims.ox * Math.cos(doorOpenAngle) : dims.ox;
     return {
       compId: comp.id,
       id: comp.id,
       label: comp.label || comp.kind,
       kind: comp.kind,
-      minX: cx + dims.ox - dims.hx, maxX: cx + dims.ox + dims.hx,
+      minX: cx + effOx - effHx, maxX: cx + effOx + effHx,
       minY: cy - dims.hy, maxY: cy + dims.hy,
-      minZ: cz - dims.hz, maxZ: cz + dims.hz
+      minZ: cz - effHz, maxZ: cz + effHz
     };
   });
-  if (!includeDriviaCad) return compBoxes;
+  const useDrivia = includeDriviaCad === false ? false : !isIndCab;
+  if (isIndCab) {
+    const indCab = getIndustrialCabinetSpec();
+    const minZ = indCab.centerZ - indCab.widthMm * 0.5;
+    const maxZ = indCab.centerZ + indCab.widthMm * 0.5;
+    const minY = indCab.centerY - indCab.heightMm * 0.5;
+    const maxY = indCab.centerY + indCab.heightMm * 0.5;
+    const indObstacles = [
+      { id: 'ind_din_rail', kind: 'din_rail', label: 'DIN Rail', minX: 0, maxX: 10, minY: indCab.dinRailY - 17.5, maxY: indCab.dinRailY + 17.5, minZ: indCab.centerZ - 155, maxZ: indCab.centerZ + 155 },
+      { id: 'ind_wall_top', kind: 'cab_wall', label: 'Top Wall', minX: indCab.backX, maxX: indCab.frontX, minY: maxY - 8, maxY: maxY, minZ, maxZ },
+      { id: 'ind_wall_bot_l', kind: 'cab_wall', label: 'Bot Wall L', minX: indCab.backX, maxX: indCab.frontX, minY: minY, maxY: minY + 8, minZ: indCab.centerZ + 12, maxZ },
+      { id: 'ind_wall_bot_r', kind: 'cab_wall', label: 'Bot Wall R', minX: indCab.backX, maxX: indCab.frontX, minY: minY, maxY: minY + 8, minZ, maxZ: indCab.centerZ - 32 },
+      { id: 'ind_wall_l', kind: 'cab_wall', label: 'Left Wall', minX: indCab.backX, maxX: indCab.frontX, minY, maxY, minZ: maxZ - 8, maxZ },
+      { id: 'ind_wall_r', kind: 'cab_wall', label: 'Right Wall', minX: indCab.backX, maxX: indCab.frontX, minY, maxY, minZ, maxZ: minZ + 8 }
+    ];
+    return [...compBoxes, ...indObstacles];
+  }
+  if (!useDrivia) return compBoxes;
   return [...compBoxes, ...getDriviaStaticAABBs()];
 }
 
@@ -631,27 +700,50 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
 
   const bothDin = isDinZone(fromComp, fromPos) && isDinZone(toComp, toPos);
 
+  const isIndCab = isIndustrialCabinetContext(allComponents, ctx?.enclosureMode ?? null);
+  const obsList = obstacles ?? (allComponents.length > 0 ? buildComponentAABBs(allComponents, !isIndCab, isIndCab ? 'industrial' : 'domestic') : null);
+  const hasBottomThermal = (compId) =>
+    Boolean(compId && allComponents.some((c) => c.mountZone === 'contactor_bottom' && c.attachedToId === compId));
+  const minLrdBottomY = (() => {
+    const lrds = (obsList ?? []).filter((b) => b.kind === 'thermal_relay_lrd');
+    return lrds.length > 0 ? Math.min(...lrds.map((b) => b.minY)) : null;
+  })();
+
   // Case 1: Both endpoints inside DIN / Contactor / Earth rail cabinet
   if (bothDin) {
     const isAuxFrom = fromComp?.mountZone === 'contactor_top';
     const isAuxTo = toComp?.mountZone === 'contactor_top';
-    const leadFrom = isAuxFrom ? 28 : 12 + (role === 'N' ? 4 : 0);
-    const leadTo = isAuxTo ? 28 : 12 + (role === 'N' ? 4 : 0);
+    const kmBotLrdFrom = fromComp?.kind === 'contactor_3p' && fromDir[1] < -0.5 && hasBottomThermal(fromComp.id);
+    const kmBotLrdTo = toComp?.kind === 'contactor_3p' && toDir[1] < -0.5 && hasBottomThermal(toComp.id);
+    const leadFrom = isAuxFrom ? 28 : kmBotLrdFrom ? 2.5 : 12 + (role === 'N' ? 4 : 0);
+    const leadTo = isAuxTo ? 28 : kmBotLrdTo ? 2.5 : 12 + (role === 'N' ? 4 : 0);
+    const auxDropYBase = minLrdBottomY !== null ? Math.min(BOARD_LAYOUT.rails.dinAuxBotY, minLrdBottomY - 14) : BOARD_LAYOUT.rails.dinAuxBotY;
+    const auxDropY = isIndCab ? auxDropYBase - (nextTrack('ind_aux_drop') % 5) * 4.2 : auxDropYBase;
     const p1 = isAuxFrom
-      ? [fromPos[0], fromDir[1] >= 0 ? BOARD_LAYOUT.rails.dinAuxTopY : BOARD_LAYOUT.rails.dinAuxBotY, fromPos[2]]
+      ? [fromPos[0], fromDir[1] >= 0 ? BOARD_LAYOUT.rails.dinAuxTopY : auxDropY, fromPos[2]]
       : [fromPos[0] + fromDir[0] * leadFrom, fromPos[1] + fromDir[1] * leadFrom, fromPos[2] + fromDir[2] * leadFrom];
     const pN1 = isAuxTo
-      ? [toPos[0], toDir[1] >= 0 ? BOARD_LAYOUT.rails.dinAuxTopY : BOARD_LAYOUT.rails.dinAuxBotY, toPos[2]]
-      : [toPos[0] + fromDir[0] * 0 + toDir[0] * leadTo, toPos[1] + toDir[1] * leadTo, toPos[2] + toDir[2] * leadTo];
+      ? [toPos[0], toDir[1] >= 0 ? BOARD_LAYOUT.rails.dinAuxTopY : auxDropY, toPos[2]]
+      : [toPos[0] + toDir[0] * leadTo, toPos[1] + toDir[1] * leadTo, toPos[2] + toDir[2] * leadTo];
     const pts = [fromPos, p1];
 
     const dinRearBaseX = getRearChannelX(obstacles ?? []);
     const ductRoleX = getBothDinDuctX(role, obstacles ?? []);
     const topToTop = fromPos[1] >= BOARD_LAYOUT.rails.dinTopBotSplitY && toPos[1] >= BOARD_LAYOUT.rails.dinTopBotSplitY;
     const botToBot = fromPos[1] < BOARD_LAYOUT.rails.dinTopBotSplitY && toPos[1] < BOARD_LAYOUT.rails.dinTopBotSplitY;
-    const canUseFrontComb = ductRoleX === null && (topToTop || botToBot) && fromComp?.kind !== 'busbar_pe' && toComp?.kind !== 'busbar_pe' && !isAuxFrom && !isAuxTo;
+    const canUseFrontComb =
+      !isIndCab &&
+      ductRoleX === null &&
+      (topToTop || botToBot) &&
+      fromComp?.kind !== 'busbar_pe' &&
+      toComp?.kind !== 'busbar_pe' &&
+      !isAuxFrom &&
+      !isAuxTo;
 
-    const rearLaneX = Math.max(-4, Math.min(7, (ductRoleX ?? dinRearBaseX) + laneOffsetMm * 0.15));
+    const dinDepthSlot = isIndCab ? nextTrack('ind_din_rear_x') : 0;
+    const rearLaneX = isIndCab
+      ? -4.0 - (dinDepthSlot % 7) * 2.2
+      : Math.max(-4.5, Math.min(2.5, (ductRoleX ?? dinRearBaseX) + laneOffsetMm * 0.12));
     const frontLaneX = Math.max(43, Math.min(58, 47.5 + laneOffsetMm * 0.15));
     const laneX = canUseFrontComb ? frontLaneX : rearLaneX;
 
@@ -675,20 +767,22 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
     const dinBotClearY = (() => {
       const lowerDinBoxes = (obstacles ?? []).filter((b) => !b.id?.startsWith('drivia_') && b.minY >= BOARD_LAYOUT.rails.dinZoneThresholdY - 5 && b.minX < 30);
       const minY = lowerDinBoxes.length ? Math.min(...lowerDinBoxes.map((b) => b.minY)) : BOARD_LAYOUT.rails.dinRailY - 41.5;
-      return Math.min(BOARD_LAYOUT.rails.dinDefaultBotClearY, minY - 12);
+      const base = Math.min(BOARD_LAYOUT.rails.dinDefaultBotClearY, minY - 12);
+      return minLrdBottomY !== null ? Math.min(base, minLrdBottomY - 14) : base;
     })();
 
     const trunk = [p1];
     if (topToTop) {
       const occ = alloc?.getChannelOccupancy ? alloc.getChannelOccupancy(canUseFrontComb ? 'din_front_top' : 'din_rear_top') : [];
       const minIdx = occ.length ? Math.min(...occ.map((o) => o.laneIndex)) : 0;
-      const stepUp = yLaneOffset - minIdx * LANE_PITCH;
-      const yRun = Math.max(BOARD_LAYOUT.rails.dinExitTopFloorY, p1[1], pN1[1]) + stepUp + Math.abs(laneOffsetMm) * 0.15;
+      const stepUp = (yLaneOffset - minIdx * LANE_PITCH) * (isIndCab ? 0.38 : 1);
+      const rawRun = Math.max(BOARD_LAYOUT.rails.dinExitTopFloorY, p1[1], pN1[1]) + stepUp + Math.abs(laneOffsetMm) * 0.1;
+      const yRun = isIndCab ? Math.min(261.5, rawRun + (dinDepthSlot % 3) * 2.8) : rawRun;
       appendOrthoLeg(trunk, [laneX, p1[1], p1[2]]);
       appendOrthoLeg(trunk, [laneX, yRun, p1[2]]);
       appendOrthoLeg(trunk, [laneX, yRun, pN1[2]]);
       appendOrthoLeg(trunk, [laneX, pN1[1], pN1[2]]);
-    } else if (botToBot) {
+    } else if (botToBot && !kmBotLrdFrom && !kmBotLrdTo) {
       const occ = alloc?.getChannelOccupancy ? alloc.getChannelOccupancy(canUseFrontComb ? 'din_front_bot' : 'din_rear_bot') : [];
       const minIdx = occ.length ? Math.min(...occ.map((o) => o.laneIndex)) : 0;
       const stepDown = yLaneOffset - minIdx * LANE_PITCH;
@@ -699,11 +793,12 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
       appendOrthoLeg(trunk, [laneX, pN1[1], pN1[2]]);
     } else {
       const topLane = alloc?.allocChannelLane
-        ? alloc.allocChannelLane('din_rear_top', p1[2], pN1[2], role, LANE_PITCH)
+        ? alloc.allocChannelLane('din_rear_top', p1[2], pN1[2], role, isIndCab ? 3.6 : LANE_PITCH)
         : 0;
-      const yCarry = Math.max(BOARD_LAYOUT.rails.dinExitTopFloorY - 2, p1[1], pN1[1]) + Math.abs(topLane);
+      const rawCarry = Math.max(BOARD_LAYOUT.rails.dinExitTopFloorY - 2, p1[1], pN1[1]) + Math.abs(topLane);
+      const yCarry = isIndCab ? Math.min(261.5, rawCarry) : rawCarry;
       appendOrthoLeg(trunk, [laneX, p1[1], p1[2]]);
-      if (bendFlip) {
+      if (bendFlip || (botToBot && (kmBotLrdFrom || kmBotLrdTo))) {
         const botLane = alloc?.allocChannelLane
           ? alloc.allocChannelLane('din_rear_bot', p1[2], pN1[2], role, LANE_PITCH)
           : 0;
@@ -722,42 +817,141 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
     return collapseCollinearWaypoints(dedupeWaypoints(pts));
   }
 
-  // Case 2: Wall / Field / Cross-tier unified multi-wire schematic plane (coplanar with nested 90-degree bends)
-  const wallX = getWallPlaneX(role, laneOffsetMm);
+  // Case 2: Wall / Field / Cross-tier unified multi-wire schematic plane + Door-Mounted Industrial Harness
+  const doorAngle = ctx?.doorOpenAngle ?? 0;
+  const startIsDoor = isDoorMountedZone(fromComp, allComponents, isIndCab ? 'industrial' : 'domestic');
+  const endIsDoor = isDoorMountedZone(toComp, allComponents, isIndCab ? 'industrial' : 'domestic');
+  if (isIndCab && startIsDoor && endIsDoor) {
+    // Both endpoints sit on the swinging door panel: keep harness purely inside the door-back plane
+    // (X ≈ 52..39 when closed) and rigidly rotate orthogonal waypoints when the door opens (zero diagonal jumps!).
+    const indCab = getIndustrialCabinetSpec();
+    const unrot = (pt) => Math.abs(doorAngle) > 1e-4 ? rotateDoorPoint(pt[0], pt[1], pt[2], -doorAngle, indCab) : pt;
+    const rerot = (pt) => Math.abs(doorAngle) > 1e-4 ? rotateDoorPoint(pt[0], pt[1], pt[2], doorAngle, indCab) : pt;
+    const fBase = unrot(fromPos);
+    const tBase = unrot(toPos);
+    const fDirBase = Math.abs(doorAngle) > 1e-4 ? rotateDoorVector(...fromDir, -doorAngle) : fromDir;
+    const tDirBase = Math.abs(doorAngle) > 1e-4 ? rotateDoorVector(...toDir, -doorAngle) : toDir;
+    const doorSlot = nextTrack('ind_door_harness');
+    const harnessX = DOOR_MOUNT_X - 36 - (doorSlot % 6) * 2.2;
+    const p1 = addAlong(fBase, fDirBase, 12);
+    const pN1 = addAlong(tBase, tDirBase, 12);
+    const horizY = Math.abs(p1[1] - pN1[1]) > 40 ? (-44 + ((doorSlot % 5) - 2) * 3.0) : ((p1[1] + pN1[1]) * 0.5 + ((doorSlot % 5) - 2) * 2.6);
+    const localPts = [
+      fBase,
+      p1,
+      [harnessX, p1[1], p1[2]],
+      [harnessX, horizY, p1[2]],
+      [harnessX, horizY, pN1[2]],
+      [harnessX, pN1[1], pN1[2]],
+      pN1,
+      tBase
+    ];
+    return collapseCollinearWaypoints(dedupeWaypoints(localPts.map(rerot)));
+  }
+
+  if (isIndCab && Math.abs(doorAngle) > 0.05 && (startIsDoor || endIsDoor)) {
+    const indCab = getIndustrialCabinetSpec();
+    const wallXDoor = -3.6 - (nextTrack('ind_wall_x') % 8) * 2.2;
+    const hingeZ = indCab.hingeZ - 14;
+    const doorRaw = startIsDoor ? fromPos : toPos;
+    const doorDirRaw = startIsDoor ? fromDir : toDir;
+    const doorLocal = rotateDoorPoint(doorRaw[0], doorRaw[1], doorRaw[2], -doorAngle, indCab);
+    const doorDirLocal = rotateDoorVector(...doorDirRaw, -doorAngle);
+    const doorStubLocal = addAlong(doorLocal, doorDirLocal, 12);
+    const doorHarnessIdx = nextTrack('ind_door_harness');
+    const doorBackX = DOOR_MOUNT_X - 36 - (doorHarnessIdx % 5) * 2.2;
+    const cabPos = startIsDoor ? toPos : fromPos;
+    const cabComp = startIsDoor ? toComp : fromComp;
+    const cabDir = startIsDoor ? toDir : fromDir;
+    const isCabDin = isDinZone(cabComp, cabPos);
+    const hingeY = Math.max(-52, Math.min(-34, -44 + ((doorHarnessIdx % 5) - 2) * 3.0));
+    const cabExitY = cabComp?.kind === 'busbar_pe'
+      ? BOARD_LAYOUT.rails.busbarAnchorY
+      : isCabDin
+        ? (cabDir[1] > 0 ? BOARD_LAYOUT.rails.dinExitTopFloorY : Math.min(cabPos[1] - 14, minLrdBottomY !== null ? minLrdBottomY - 14 : BOARD_LAYOUT.rails.dinExitBotCeilY))
+        : cabPos[1];
+    const cabAnchor = [wallXDoor, cabExitY, cabPos[2]];
+    const hingeIn = [18, hingeY, hingeZ];
+    const hingeDoorPivot = [indCab.frontX + 2, hingeY, hingeZ];
+    const seq = [
+      cabPos,
+      ...(isCabDin || cabComp?.kind === 'busbar_pe' ? [[cabPos[0], cabExitY, cabPos[2]]] : [addAlong(cabPos, cabDir, 10)]),
+      cabAnchor,
+      [wallXDoor, hingeY, cabPos[2]],
+      [wallXDoor, hingeY, hingeZ],
+      hingeIn,
+      hingeDoorPivot,
+      rotateDoorPoint(doorBackX, hingeY, hingeZ - 4, doorAngle, indCab),
+      rotateDoorPoint(doorBackX, hingeY, doorStubLocal[2], doorAngle, indCab),
+      rotateDoorPoint(doorBackX, doorStubLocal[1], doorStubLocal[2], doorAngle, indCab),
+      rotateDoorPoint(doorStubLocal[0], doorStubLocal[1], doorStubLocal[2], doorAngle, indCab),
+      doorRaw
+    ];
+    const ordered = startIsDoor ? seq.reverse() : seq;
+    return collapseCollinearWaypoints(dedupeWaypoints(ordered));
+  }
+
+  const wallSlot = isIndCab ? nextTrack('ind_wall_x') : 0;
+  const wallX = isIndCab ? (-3.2 - (wallSlot % 8) * 2.3) : getWallPlaneX(role, laneOffsetMm);
   const startIsDin = isDinZone(fromComp, fromPos);
   const endIsDin = isDinZone(toComp, toPos);
 
   const busbarY = BOARD_LAYOUT.rails.busbarAnchorY;
   const dinTopFloor = BOARD_LAYOUT.rails.dinExitTopFloorY;
-  const dinBotCeil = BOARD_LAYOUT.rails.dinExitBotCeilY;
+  const baseDinBotCeil = minLrdBottomY !== null ? Math.min(BOARD_LAYOUT.rails.dinExitBotCeilY, minLrdBottomY - 14) : BOARD_LAYOUT.rails.dinExitBotCeilY;
+  const auxCase2Step = (nextTrack('ind_aux_case2_y') % 5) * 3.8;
+  const getDinExitY = (comp, pos, dir) => {
+    if (dir[1] > 0) return Math.max(pos[1] + 16, dinTopFloor);
+    if (comp?.mountZone === 'contactor_top') {
+      const b = minLrdBottomY !== null ? Math.min(98, minLrdBottomY - 14) : 98;
+      return isIndCab ? b - auxCase2Step : b;
+    }
+    if (comp?.kind === 'contactor_3p' && hasBottomThermal(comp.id)) return pos[1] - 2.5;
+    const yOut = Math.min(pos[1] - 14, baseDinBotCeil);
+    return isIndCab ? yOut - (nextTrack('ind_lrd_case2_y') % 4) * 3.2 : yOut;
+  };
 
+  const indSheathZ = isIndCab ? (BOARD_CENTER_Z + ((nextTrack('ind_mot_sheath') % 4) - 1.5) * 2.2) : 0;
   const startAnchor = fromJBox
     ? fromJBox.outerAnchor
     : fromComp?.kind === 'busbar_pe'
       ? [wallX, busbarY, fromPos[2]]
-      : startIsDin
-        ? [wallX, fromDir[1] > 0 ? Math.max(fromPos[1] + 16, dinTopFloor) : Math.min(fromPos[1] - 14, dinBotCeil), fromPos[2]]
-        : [wallX, fromPos[1], fromPos[2]];
+      : fromComp?.kind === 'motor_3p' && isIndCab
+        ? [wallX, -228, indSheathZ]
+        : startIsDin
+          ? [wallX, getDinExitY(fromComp, fromPos, fromDir), fromPos[2]]
+          : [wallX, fromPos[1], fromPos[2]];
 
   const endAnchor = toJBox
     ? toJBox.outerAnchor
     : toComp?.kind === 'busbar_pe'
       ? [wallX, busbarY, toPos[2]]
-      : endIsDin
-        ? [wallX, toDir[1] > 0 ? Math.max(toPos[1] + 16, dinTopFloor) : Math.min(toPos[1] - 14, dinBotCeil), toPos[2]]
-        : [wallX, toPos[1], toPos[2]];
+      : toComp?.kind === 'motor_3p' && isIndCab
+        ? [wallX, -228, indSheathZ]
+        : endIsDin
+          ? [wallX, getDinExitY(toComp, toPos, toDir), toPos[2]]
+          : [wallX, toPos[1], toPos[2]];
 
   const headPts = [];
   if (fromJBox) {
     headPts.push(...fromJBox.seq);
   } else if (fromComp?.kind === 'busbar_pe') {
     headPts.push(fromPos, [fromPos[0], busbarY, fromPos[2]], startAnchor);
+  } else if (fromComp?.kind === 'motor_3p' && isIndCab) {
+    const p1 = addAlong(fromPos, fromDir, 16);
+    headPts.push(fromPos, p1, [-4, p1[1], indSheathZ], [-4, -228, indSheathZ], startAnchor);
   } else if (startIsDin) {
-    const exitY = fromDir[1] > 0 ? Math.max(fromPos[1] + 16, dinTopFloor) : Math.min(fromPos[1] - 14, dinBotCeil);
-    headPts.push(fromPos, [fromPos[0], exitY, fromPos[2]], startAnchor);
+    const exitY = getDinExitY(fromComp, fromPos, fromDir);
+    if (fromComp?.kind === 'contactor_3p' && fromDir[1] < -0.5 && hasBottomThermal(fromComp.id)) {
+      headPts.push(fromPos, [fromPos[0], exitY, fromPos[2]], startAnchor);
+    } else if (fromComp?.mountZone === 'contactor_top' && fromDir[1] < -0.5) {
+      headPts.push(fromPos, [fromPos[0], exitY, fromPos[2]], startAnchor);
+    } else {
+      headPts.push(fromPos, [fromPos[0], exitY, fromPos[2]], startAnchor);
+    }
   } else {
     const wallTargetX = getWallPlaneX(role, laneOffsetMm);
-    const pull = fromPos[1] < BOARD_LAYOUT.rails.fieldRail2Y + 34 && fromComp?.kind === 'motor_3p' ? 14 : EXIT_STUB_MM;
+    const pull = fromComp?.kind === 'motor_3p' ? 16 : EXIT_STUB_MM;
     const p1 = ctx?.fromTerm?.isRear
       ? [Math.max(BOARD_FRONT_X, wallTargetX), fromPos[1], fromPos[2]]
       : addAlong(fromPos, fromDir, pull);
@@ -770,12 +964,15 @@ export function computeAutoWireWaypoints(fromPos, fromDir, toPos, toDir, laneOff
     tailPts.push(...toJBox.seq);
   } else if (toComp?.kind === 'busbar_pe') {
     tailPts.push(endAnchor, [toPos[0], busbarY, toPos[2]], toPos);
+  } else if (toComp?.kind === 'motor_3p' && isIndCab) {
+    const pN1 = addAlong(toPos, toDir, 16);
+    tailPts.push(endAnchor, [-4, -228, indSheathZ], [-4, pN1[1], indSheathZ], pN1, toPos);
   } else if (endIsDin) {
-    const enterY = toDir[1] > 0 ? Math.max(toPos[1] + 16, dinTopFloor) : Math.min(toPos[1] - 14, dinBotCeil);
+    const enterY = getDinExitY(toComp, toPos, toDir);
     tailPts.push(endAnchor, [toPos[0], enterY, toPos[2]], toPos);
   } else {
     const wallTargetX = getWallPlaneX(role, laneOffsetMm);
-    const pull = toPos[1] < BOARD_LAYOUT.rails.fieldRail2Y + 34 && toComp?.kind === 'motor_3p' ? 14 : APPROACH_STUB_MM;
+    const pull = toComp?.kind === 'motor_3p' ? 16 : APPROACH_STUB_MM;
     const pN1 = ctx?.toTerm?.isRear
       ? [Math.max(BOARD_FRONT_X, wallTargetX), toPos[1], toPos[2]]
       : addAlong(toPos, toDir, pull);
@@ -1102,8 +1299,9 @@ function collapseCollinearWaypoints(points) {
   return out;
 }
 
-export function routeAllWorkshopWires(wires, components, terminalsById, getTerminalWorldPos) {
-  const obstacles = buildComponentAABBs(components);
+export function routeAllWorkshopWires(wires, components, terminalsById, getTerminalWorldPos, enclosureMode = null, doorOpenAngle = 0) {
+  const isIndCab = isIndustrialCabinetContext(components, enclosureMode);
+  const obstacles = buildComponentAABBs(components, !isIndCab, isIndCab ? 'industrial' : 'domestic', doorOpenAngle);
   const alloc = createRoutingAllocator();
 
   const sortedWires = [...wires].sort((a, b) => {
@@ -1436,6 +1634,8 @@ export function routeAllWorkshopWires(wires, components, terminalsById, getTermi
       fromGrommetSlot: slotAssignment.get(`${w.id}__from`) ?? null,
       toGrommetSlot: slotAssignment.get(`${w.id}__to`) ?? null,
       allComponents: components,
+      enclosureMode: isIndCab ? 'industrial' : 'domestic',
+      doorOpenAngle,
       trackAllocator: alloc,
       obstacles,
       wireRadius

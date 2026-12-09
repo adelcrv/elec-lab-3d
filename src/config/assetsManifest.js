@@ -4,7 +4,7 @@
  */
 
 export const THREE_VERSION = '0.170.0';
-export const THREE_CDN_BASE = `https://unpkg.com/three@${THREE_VERSION}`;
+export const THREE_VENDOR_BASE = './vendor/three';
 
 export const FINISH_PRESETS = Object.freeze([
   Object.freeze({ id: 'white', label: 'أبيض مطفي', file: 'Modelec Matt White.jpg', color: 0xf8fafc, metal: 0.04, rough: 0.46, logo: '#64748b', shadow: 0xdbe0e6 }),
@@ -23,7 +23,13 @@ export const BOARD_FINISH_PRESETS = Object.freeze([
 
 export const ASSETS_MANIFEST = Object.freeze({
   breakerGeometryUrl: './disjoncteur_406771.js',
-  dracoDecoderPath: `${THREE_CDN_BASE}/examples/jsm/libs/draco/gltf/`,
+  dracoDecoderPath: `${THREE_VENDOR_BASE}/examples/jsm/libs/draco/gltf/`,
+  fonts: Object.freeze({
+    oswald: './assets/fonts/oswald-latin.woff2',
+    jetbrainsMono: './assets/fonts/jetbrains-mono-latin.woff2',
+    cairoArabic: './assets/fonts/cairo-arabic-wght-normal.woff2',
+    cairoLatin: './assets/fonts/cairo-latin-wght-normal.woff2'
+  }),
   models: Object.freeze({
     driviaBox: './assets/models/drivia_box.glb',
     driviaPlastron: './assets/models/drivia_plastron.glb',

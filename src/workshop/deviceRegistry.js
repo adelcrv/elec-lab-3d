@@ -203,8 +203,7 @@ export const DEVICE_SPECS = [
     electrical: {
       loads: [
         { idPrefix: 'min_supply', loadCategory: 'MOTOR', portA: 'L', portB: 'N', ratedPowerW: 4, ratedVoltageV: 230, resistance: 13200 },
-        { idPrefix: 'min_trig_n', loadCategory: 'MOTOR', portA: 'B', portB: 'N', ratedPowerW: 6, ratedVoltageV: 230, resistance: 8800 },
-        { idPrefix: 'min_trig_l', loadCategory: 'MOTOR', portA: 'B', portB: 'L', ratedPowerW: 6, ratedVoltageV: 230, resistance: 8800 }
+        { idPrefix: 'min_trig_sense', loadCategory: 'MOTOR', portA: 'B', portB: 'N', ratedPowerW: 0.01, ratedVoltageV: 230, resistance: 5e6 }
       ],
       getBridges: (comp) => {
         const timedActive = Boolean(comp.secondaryClosed || comp.energizedTimerSec > 0);
@@ -233,12 +232,12 @@ export const DEVICE_SPECS = [
       t('PE_6', 'PE 6', 'PE', [1.5, -9.5, -60], [0, -1, 0])
     ],
     electrical: {
-      getBridges: () => [1, 2, 3, 4, 5].map((i) => ({
+      getBridges: (comp) => [1, 2, 3, 4, 5].map((i) => ({
         fromPort: `PE_${i}`,
         toPort: `PE_${i + 1}`,
         closed: true,
         resistance: 0.002,
-        tag: `pe_bar_${i}`
+        tag: `${comp.id}_pe_bar_${i}`
       }))
     }
   },
@@ -407,7 +406,7 @@ export const DEVICE_SPECS = [
     slotWidth: 1,
     mountX: -8,
     halfExtents: { hx: 16, hy: 32, hz: 32, ox: 0 },
-    capabilities: {},
+    capabilities: { isBell: true },
     terminals: [
       t('L', 'طور الجرس L', 'SWITCHED_RETURN', rotY90(-9, 9, -22.5), [-1, 0, 0], true),
       t('N', 'محايد الجرس N', 'N', rotY90(9, -9, -22.5), [-1, 0, 0], true)
@@ -462,7 +461,7 @@ export const DEVICE_SPECS = [
       t('L3_OUT', 'L3 خروج', 'L', [4.51, -41.75, -22.5], [0, -1, 0])
     ],
     electrical: {
-      mcb: { poles: '3P', polesList: ['L1', 'L2', 'L3'], curve: 'C', defaultRatingA: 16, supportedRatings: [2, 10, 16, 20, 25, 32] }
+      mcb: { poles: '3P', polesList: ['L1', 'L2', 'L3'], curve: 'C', defaultRatingA: 16, supportedRatings: [10, 16, 20, 25, 32] }
     }
   },
   {
@@ -541,18 +540,18 @@ export const DEVICE_SPECS = [
     mountZone: 'contactor_bottom',
     slotWidth: 3,
     mountX: BOARD_LAYOUT_CONSTANTS.DIN_RAIL_X,
-    halfExtents: { hx: 22, hy: 22.5, hz: 26, ox: 2 },
+    halfExtents: { hx: 22, hy: 18.5, hz: 26, ox: 2 },
     defaultRatingA: 16,
     ratingOptions: [4, 10, 16, 25],
     capabilities: { isDinZone: true, supportsRating: true },
     terminals: [
-      t('T1_OUT', 'T1/2 خروج', 'SWITCHED_RETURN', [10, -22.5, 20], [0, -1, 0]),
-      t('T2_OUT', 'T2/4 خروج', 'SWITCHED_RETURN', [10, -22.5, 10], [0, -1, 0]),
-      t('T3_OUT', 'T3/6 خروج', 'SWITCHED_RETURN', [10, -22.5, 0], [0, -1, 0]),
-      t('NC95', '95 NC حماية', 'CONTACT', [16, -22.5, -9], [0, -1, 0]),
-      t('NC96', '96 NC للتحكم', 'CONTACT', [16, -22.5, -19], [0, -1, 0]),
-      t('NO97', '97 NO إشارة عطل', 'CONTACT', [7, -22.5, -9], [0, -1, 0]),
-      t('NO98', '98 NO مصباح عطل', 'CONTACT', [7, -22.5, -19], [0, -1, 0])
+      t('T1_OUT', 'T1/2 خروج', 'SWITCHED_RETURN', [10, -18.5, 20], [0, -1, 0]),
+      t('T2_OUT', 'T2/4 خروج', 'SWITCHED_RETURN', [10, -18.5, 10], [0, -1, 0]),
+      t('T3_OUT', 'T3/6 خروج', 'SWITCHED_RETURN', [10, -18.5, 0], [0, -1, 0]),
+      t('NC95', '95 NC حماية', 'CONTACT', [16, -18.5, -9], [0, -1, 0]),
+      t('NC96', '96 NC للتحكم', 'CONTACT', [16, -18.5, -19], [0, -1, 0]),
+      t('NO97', '97 NO إشارة عطل', 'CONTACT', [7, -18.5, -9], [0, -1, 0]),
+      t('NO98', '98 NO مصباح عطل', 'CONTACT', [7, -18.5, -19], [0, -1, 0])
     ],
     electrical: {
       getBridges: (comp) => {
@@ -592,7 +591,7 @@ export const DEVICE_SPECS = [
     electrical: {
       getBridges: (comp, allComponents) => {
         const parent = allComponents.find((c) => c.id === comp.attachedToId);
-        const kmActive = Boolean(parent?.isClosed);
+        const kmActive = Boolean(parent?.isClosed && !parent?.tripped);
         return [
           { fromPort: 'NO53', toPort: 'NO54', closed: kmActive, resistance: 0.01, tag: `${comp.id}_no` },
           { fromPort: 'NC61', toPort: 'NC62', closed: !kmActive, resistance: 0.01, tag: `${comp.id}_nc` }
@@ -621,7 +620,7 @@ export const DEVICE_SPECS = [
     electrical: {
       getBridges: (comp, allComponents) => {
         const parent = allComponents.find((c) => c.id === comp.attachedToId);
-        const kmActive = Boolean(parent?.isClosed);
+        const kmActive = Boolean(parent?.isClosed && !parent?.tripped);
         return [
           { fromPort: 'NO53', toPort: 'NO54', closed: kmActive, resistance: 0.01, tag: `${comp.id}_no1` },
           { fromPort: 'NO63', toPort: 'NO64', closed: kmActive, resistance: 0.01, tag: `${comp.id}_no2` }
@@ -652,7 +651,7 @@ export const DEVICE_SPECS = [
     electrical: {
       getBridges: (comp, allComponents) => {
         const parent = allComponents.find((c) => c.id === comp.attachedToId);
-        const kmActive = Boolean(parent?.isClosed);
+        const kmActive = Boolean(parent?.isClosed && !parent?.tripped);
         const delayed = kmActive && comp.energizedTimerSec >= comp.delaySec;
         return [
           { fromPort: 'NC55', toPort: 'NC56', closed: !delayed, resistance: 0.01, tag: `${comp.id}_tnc` },
@@ -739,7 +738,7 @@ export const DEVICE_SPECS = [
     slotWidth: 1,
     mountX: -8,
     halfExtents: { hx: 16, hy: 30, hz: 30, ox: 0 },
-    capabilities: {},
+    capabilities: { isBell: true },
     terminals: [
       t('X1', 'X1 دخول', 'SWITCHED_RETURN', rotY90(8, 10, -21.5), [-1, 0, 0], true),
       t('X2', 'X2 محايد', 'N', rotY90(-8, -10, -21.5), [-1, 0, 0], true)
@@ -752,14 +751,14 @@ export const DEVICE_SPECS = [
     kind: 'pilot_red',
     category: 'load',
     industrial: true,
-    nameAr: 'مصباح إشارة أحمر (عطل)',
-    shortAr: 'إشارة عطل',
-    descAr: 'مصباح لوحة 230V أحمر لعطل المرحل الحراري.',
+    nameAr: 'مصباح إشارة أحمر (توقف/عطل)',
+    shortAr: 'إشارة حمراء',
+    descAr: 'مصباح لوحة صناعي 230V أحمر لبيان التوقف أو الإنذار الحرج.',
     mountZone: 'field_rail_2',
     slotWidth: 1,
     mountX: -8,
     halfExtents: { hx: 16, hy: 30, hz: 30, ox: 0 },
-    capabilities: {},
+    capabilities: { isBell: true },
     terminals: [
       t('X1', 'X1 دخول', 'SWITCHED_RETURN', rotY90(8, 10, -21.5), [-1, 0, 0], true),
       t('X2', 'X2 محايد', 'N', rotY90(-8, -10, -21.5), [-1, 0, 0], true)
@@ -769,28 +768,95 @@ export const DEVICE_SPECS = [
     }
   },
   {
+    kind: 'pilot_orange',
+    category: 'load',
+    industrial: true,
+    nameAr: 'مصباح إشارة برتقالي (حراري/انتظار)',
+    shortAr: 'إشارة برتقالية',
+    descAr: 'مصباح لوحة صناعي 230V برتقالي لإنذار المرحل الحراري 97-98 أو وضع التأخير.',
+    mountZone: 'field_rail_2',
+    slotWidth: 1,
+    mountX: -8,
+    halfExtents: { hx: 16, hy: 30, hz: 30, ox: 0 },
+    capabilities: { isBell: true },
+    terminals: [
+      t('X1', 'X1 دخول', 'SWITCHED_RETURN', rotY90(8, 10, -21.5), [-1, 0, 0], true),
+      t('X2', 'X2 محايد', 'N', rotY90(-8, -10, -21.5), [-1, 0, 0], true)
+    ],
+    electrical: {
+      loads: [{ idPrefix: 'pilot', loadCategory: 'LAMP', portA: 'X1', portB: 'X2', ratedPowerW: 24, ratedVoltageV: 230, resistance: 2200 }]
+    }
+  },
+  {
+    kind: 'selector_2pos',
+    category: 'control',
+    industrial: true,
+    nameAr: 'مفتاح اختيار سيليكتور (0-1 / AUTO-MAN)',
+    shortAr: 'سيليكتور 0-1',
+    descAr: 'مفتاح اختيار بموضعين ثابتين (13-14 NO) للتشغيل المستمر أو وضع AUTO/MAN.',
+    mountZone: 'field_rail_1',
+    slotWidth: 1,
+    mountX: -8,
+    halfExtents: { hx: 18, hy: 34, hz: 34, ox: 0 },
+    capabilities: { isControlDevice: true, isSelector: true, isBreakerSound: true },
+    terminals: [
+      t('P3', '13 دخول L', 'L', rotY90(10, 12, -23.5), [-1, 0, 0], true),
+      t('P4', '14 خروج NO', 'SWITCHED_RETURN', rotY90(-10, -12, -23.5), [-1, 0, 0], true)
+    ],
+    electrical: {
+      getBridges: (comp) => [{ fromPort: 'P3', toPort: 'P4', closed: Boolean(comp.isClosed), resistance: 0.01, tag: comp.id }]
+    }
+  },
+  {
+    kind: 'selector_3pos',
+    category: 'control',
+    industrial: true,
+    nameAr: 'سيليكتور 3 مواضع (1-0-2)',
+    shortAr: 'سيليكتور 1-0-2',
+    descAr: 'مفتاح اختيار ثلاثي المواضع (يمين / توقف 0 / يسار) لدارات عكس الدوران أو Auto-0-Man.',
+    mountZone: 'field_rail_1',
+    slotWidth: 1,
+    mountX: -8,
+    halfExtents: { hx: 18, hy: 34, hz: 34, ox: 0 },
+    capabilities: { isControlDevice: true, isSelector: true, isSelector3Pos: true, isBreakerSound: true },
+    terminals: [
+      t('COM', '13 مشترك L', 'L', rotY90(0, 13, -23.5), [-1, 0, 0], true),
+      t('OUT1', '14 مخرج (1)', 'SWITCHED_RETURN', rotY90(12, -13, -23.5), [-1, 0, 0], true),
+      t('OUT2', '24 مخرج (2)', 'SWITCHED_RETURN', rotY90(-12, -13, -23.5), [-1, 0, 0], true)
+    ],
+    electrical: {
+      getBridges: (comp) => {
+        const pos = comp.selectorPos ?? 0;
+        return [
+          { fromPort: 'COM', toPort: 'OUT1', closed: pos === -1, resistance: 0.01, tag: `${comp.id}_1` },
+          { fromPort: 'COM', toPort: 'OUT2', closed: pos === 1, resistance: 0.01, tag: `${comp.id}_2` }
+        ];
+      }
+    }
+  },
+  {
     kind: 'motor_3p',
     category: 'load',
     industrial: true,
     nameAr: 'محرك ثلاثي الطور صنعة 2 M3~',
     shortAr: 'محرك صنعة 2',
-    descAr: 'محرك تحريضي بمرابط U1/V1/W1 وتأريض PE.',
-    mountZone: 'field_rail_2',
-    slotWidth: 2,
-    mountX: 2,
-    halfExtents: { hx: 28, hy: 30, hz: 35, ox: 0 },
-    capabilities: { isMotor: true, defaultWireMm2: 2.5 },
+    descAr: 'محرك تحريضي خارجي مثبت أسفل العلبة بمرابط U1/V1/W1 وتأريض PE.',
+    mountZone: 'motor_external',
+    slotWidth: 1,
+    mountX: 14,
+    halfExtents: { hx: 36, hy: 34, hz: 42, ox: 0 },
+    capabilities: { isMotor: true, isMotorLoad: true, requiresEarth: true, defaultWireMm2: 2.5 },
     terminals: [
-      t('U1', 'U1 (L1)', 'SWITCHED_RETURN', [10, 38, 12], [0, 1, 0]),
-      t('V1', 'V1 (L2)', 'L', [10, 38, 0], [0, 1, 0]),
-      t('W1', 'W1 (L3)', 'SWITCHED_RETURN', [10, 38, -12], [0, 1, 0]),
-      t('PE', 'PE تأريض', 'PE', [20, -18, 28], [0, -1, 0])
+      t('U1', 'U1 (L1)', 'SWITCHED_RETURN', [10, 38, 14], [0, 1, 0]),
+      t('V1', 'V1 (L2)', 'L', [10, 38, 4], [0, 1, 0]),
+      t('W1', 'W1 (L3)', 'SWITCHED_RETURN', [10, 38, -6], [0, 1, 0]),
+      t('PE', 'PE تأريض', 'PE', [10, 38, -16], [0, 1, 0])
     ],
     electrical: {
       loads: [
-        { idPrefix: 'mot_uv', loadCategory: 'MOTOR', portA: 'U1', portB: 'V1', ratedPowerW: 620, ratedVoltageV: 230, resistance: 85, chassisPort: 'PE' },
-        { idPrefix: 'mot_vw', loadCategory: 'MOTOR', portA: 'V1', portB: 'W1', ratedPowerW: 620, ratedVoltageV: 230, resistance: 85, chassisPort: 'PE' },
-        { idPrefix: 'mot_wu', loadCategory: 'MOTOR', portA: 'W1', portB: 'U1', ratedPowerW: 620, ratedVoltageV: 230, resistance: 85, chassisPort: 'PE' }
+        { idPrefix: 'mot_uv', loadCategory: 'MOTOR', portA: 'U1', portB: 'V1', ratedPowerW: 620, ratedVoltageV: 400, resistance: 258, chassisPort: 'PE' },
+        { idPrefix: 'mot_vw', loadCategory: 'MOTOR', portA: 'V1', portB: 'W1', ratedPowerW: 620, ratedVoltageV: 400, resistance: 258, chassisPort: 'PE' },
+        { idPrefix: 'mot_wu', loadCategory: 'MOTOR', portA: 'W1', portB: 'U1', ratedPowerW: 620, ratedVoltageV: 400, resistance: 258, chassisPort: 'PE' }
       ]
     }
   }

@@ -5,6 +5,8 @@ import {
   buildTerminalsForComponent,
   computeAutoWireWaypoints,
   getComponentWorldPos,
+  isDoorMountedZone,
+  rotateDoorVector,
   routeAllWorkshopWires,
   routeWireWithVias,
   slideWireSegmentOrtho,
@@ -19,7 +21,7 @@ import {
   WIRE_DIAMETER_OPTIONS
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
-import { getConductorAmpacity } from '../standards/electricalStandards.js';
+import { getActiveStandard, getConductorAmpacity, getCurveMagneticMultiplier } from '../standards/electricalStandards.js';
 
 function ampacityForMm2(mm2) {
   return getConductorAmpacity(mm2);
@@ -33,17 +35,113 @@ function toCoreWireColor(col) {
 export class FreeWorkshopEngine {
   constructor(initialSupplyMode = 'single_230v') {
     this.supplyMode = initialSupplyMode;
+    this.enclosureMode = 'domestic';
+    this.doorOpenAngle = 0;
     this.components = [];
     this.wires = [];
     this.tightnessMap = {};
     this.terminalsById = new Map();
     this.simEngine = null;
+    this.simEngineIm = null;
     this.lastTelemetry = null;
     this.lastRejectReason = null;
     this.compSeq = 1;
     this.wireSeq = 1;
     this.momentaryTimers = new Map();
+    this.mcbThermalMap = {};
+    this.rcdTimerMap = {};
+    this.terminalThermalMap = {};
+    this.undoStack = [];
+    this.redoStack = [];
     this.initDefaults();
+  }
+
+  exportState() {
+    return {
+      supplyMode: this.supplyMode,
+      enclosureMode: this.enclosureMode,
+      doorOpenAngle: this.doorOpenAngle,
+      compSeq: this.compSeq,
+      wireSeq: this.wireSeq,
+      tightnessMap: { ...this.tightnessMap },
+      components: this.components.map((c) => {
+        const { terminals, ...rest } = c;
+        return {
+          ...rest,
+          activatedGrommets: Array.isArray(c.activatedGrommets) ? [...c.activatedGrommets] : []
+        };
+      }),
+      wires: this.wires.map((w) => ({
+        ...w,
+        customVias: Array.isArray(w.customVias) ? w.customVias.map((p) => [...p]) : [],
+        manualWaypoints: Array.isArray(w.manualWaypoints) ? w.manualWaypoints.map((p) => [...p]) : null,
+        waypoints: Array.isArray(w.waypoints) ? w.waypoints.map((p) => [...p]) : []
+      }))
+    };
+  }
+
+  restoreState(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.components)) return false;
+    this.supplyMode = snapshot.supplyMode || 'single_230v';
+    this.enclosureMode = snapshot.enclosureMode === 'industrial' ? 'industrial' : 'domestic';
+    this.doorOpenAngle = Number(snapshot.doorOpenAngle) || 0;
+    this.compSeq = Number(snapshot.compSeq) || 20;
+    this.wireSeq = Number(snapshot.wireSeq) || 1;
+    this.tightnessMap = { ...(snapshot.tightnessMap || {}) };
+    this.momentaryTimers.clear();
+    this.mcbThermalMap = {};
+    this.rcdTimerMap = {};
+    this.terminalThermalMap = {};
+    this.components = snapshot.components.map((c) => {
+      const comp = {
+        ...c,
+        activatedGrommets: Array.isArray(c.activatedGrommets) ? [...c.activatedGrommets] : [],
+        terminals: []
+      };
+      comp.terminals = buildTerminalsForComponent(comp);
+      return comp;
+    });
+    this.wires = (snapshot.wires || []).map((w) => ({
+      ...w,
+      customVias: Array.isArray(w.customVias) ? w.customVias.map((p) => [...p]) : [],
+      manualWaypoints: Array.isArray(w.manualWaypoints) ? w.manualWaypoints.map((p) => [...p]) : null,
+      waypoints: Array.isArray(w.waypoints) ? w.waypoints.map((p) => [...p]) : []
+    }));
+    this.refreshTerminalsAndSim();
+    return true;
+  }
+
+  clearHistory() {
+    this.undoStack = [];
+    this.redoStack = [];
+  }
+
+  recordCheckpoint(limit = 40) {
+    this.undoStack.push(this.exportState());
+    if (this.undoStack.length > limit) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+
+  canUndo() {
+    return this.undoStack.length > 0;
+  }
+
+  canRedo() {
+    return this.redoStack.length > 0;
+  }
+
+  undo() {
+    if (this.undoStack.length === 0) return false;
+    const prev = this.undoStack.pop();
+    this.redoStack.push(this.exportState());
+    return this.restoreState(prev);
+  }
+
+  redo() {
+    if (this.redoStack.length === 0) return false;
+    const next = this.redoStack.pop();
+    this.undoStack.push(this.exportState());
+    return this.restoreState(next);
   }
 
   createCompRecord(id, kind, label, slotIndex, attachedToId) {
@@ -62,6 +160,8 @@ export class FreeWorkshopEngine {
       ratingA: def?.defaultRatingA ?? 16,
       isClosed: Boolean(caps.initialClosed),
       secondaryClosed: false,
+      selectorPos: 0,
+      thermalRatio: 0,
       tripped: false,
       delaySec: def?.defaultDelaySec ?? 3,
       energizedTimerSec: 0,
@@ -84,6 +184,9 @@ export class FreeWorkshopEngine {
     this.wires = [];
     this.tightnessMap = {};
     this.momentaryTimers.clear();
+    this.mcbThermalMap = {};
+    this.rcdTimerMap = {};
+    this.terminalThermalMap = {};
     this.compSeq = 1;
     this.wireSeq = 1;
     this.lastRejectReason = null;
@@ -91,16 +194,24 @@ export class FreeWorkshopEngine {
   }
 
   resetWorkshop() {
+    this.clearHistory();
     this.initDefaults();
   }
 
   loadPreset(preset, includeSolutionWires = false) {
     if (!preset) return;
+    this.clearHistory();
     this.supplyMode = preset.supplyMode || 'single_230v';
+    if (preset.enclosureMode) this.enclosureMode = preset.enclosureMode;
+    else if (preset.section === 'industrial') this.enclosureMode = 'industrial';
+    else this.enclosureMode = 'domestic';
     this.components = [];
     this.wires = [];
     this.tightnessMap = {};
     this.momentaryTimers.clear();
+    this.mcbThermalMap = {};
+    this.rcdTimerMap = {};
+    this.terminalThermalMap = {};
     this.compSeq = 20;
     this.wireSeq = 1;
     this.lastRejectReason = null;
@@ -117,6 +228,7 @@ export class FreeWorkshopEngine {
       if (spec.ratingA !== undefined) comp.ratingA = spec.ratingA;
       if (spec.delaySec !== undefined) comp.delaySec = spec.delaySec;
       if (spec.isClosed !== undefined) comp.isClosed = Boolean(spec.isClosed);
+      if (spec.selectorPos !== undefined) comp.selectorPos = Number(spec.selectorPos);
       if (spec.lidOpen !== undefined) comp.lidOpen = Boolean(spec.lidOpen);
       if (spec.plugLoadActive !== undefined) comp.plugLoadActive = Boolean(spec.plugLoadActive);
       this.components.push(comp);
@@ -135,13 +247,32 @@ export class FreeWorkshopEngine {
     return this.supplyMode;
   }
 
+  getEnclosureMode() {
+    return this.enclosureMode;
+  }
+
+  setEnclosureMode(mode) {
+    this.enclosureMode = mode === 'industrial' ? 'industrial' : 'domestic';
+  }
+
+  getDoorOpenAngle() {
+    return this.doorOpenAngle;
+  }
+
+  setDoorOpenAngle(angleRad = 0) {
+    const next = Number(angleRad) || 0;
+    if (Math.abs(next - this.doorOpenAngle) < 1e-4) return false;
+    this.doorOpenAngle = next;
+    this.refreshTerminalsAndSim();
+    return true;
+  }
+
   getLastRejectReason() {
     return this.lastRejectReason;
   }
 
   setSupplyMode(mode) {
     if (this.supplyMode === mode) return;
-    this.supplyMode = mode;
     const defaultRcd = this.components.find((c) => c.id === 'rcd_main');
     if (defaultRcd) {
       const nextKind = mode === 'three_400v' ? 'rcd_4p' : 'rcd_main';
@@ -155,10 +286,11 @@ export class FreeWorkshopEngine {
             defaultRcd.slotIndex < c.slotIndex + c.slotWidth
         );
         if (occupiedNear) {
-          this.refreshTerminalsAndSim();
+          this.lastRejectReason = 'مساحة سكة DIN غير كافية لتحويل التفاضلي إلى 4 أقطاب (4P)';
           return;
         }
       }
+      this.supplyMode = mode;
       const nextRcd = this.createCompRecord(
         'rcd_main',
         nextKind,
@@ -170,6 +302,8 @@ export class FreeWorkshopEngine {
       const validIds = new Set();
       this.components.forEach((c) => c.terminals.forEach((t) => validIds.add(t.id)));
       this.wires = this.wires.filter((w) => validIds.has(w.fromTerminalId) && validIds.has(w.toTerminalId));
+    } else {
+      this.supplyMode = mode;
     }
     this.refreshTerminalsAndSim();
   }
@@ -202,15 +336,22 @@ export class FreeWorkshopEngine {
     const val = Math.max(0, Math.min(1, tightness));
     this.tightnessMap[termId] = val;
     try {
-      this.simEngine.setTerminalTightness(termId, val);
+      this.simEngine?.setTerminalTightness(termId, val);
+    } catch (_) {}
+    try {
+      this.simEngineIm?.setTerminalTightness(termId, val);
     } catch (_) {}
   }
 
   getTerminalWorldPos(term) {
     const comp = this.components.find((c) => c.id === term.componentId);
     if (!comp) return term.localPos;
-    const base = getComponentWorldPos(comp, this.components);
-    return [base[0] + term.localPos[0], base[1] + term.localPos[1], base[2] + term.localPos[2]];
+    const base = getComponentWorldPos(comp, this.components, this.enclosureMode, this.doorOpenAngle);
+    const loc =
+      isDoorMountedZone(comp, this.components, this.enclosureMode) && Math.abs(this.doorOpenAngle) > 1e-4
+        ? rotateDoorVector(term.localPos[0], term.localPos[1], term.localPos[2], this.doorOpenAngle)
+        : term.localPos;
+    return [base[0] + loc[0], base[1] + loc[1], base[2] + loc[2]];
   }
 
   canPlaceAt(kind, slotIndex, attachedToId, ignoreComponentId = null) {
@@ -243,6 +384,11 @@ export class FreeWorkshopEngine {
         if (c.mountZone !== def.mountZone) return false;
         return slotIndex < c.slotIndex + c.slotWidth && slotIndex + def.slotWidth > c.slotIndex;
       });
+    }
+
+    if (def.mountZone === 'motor_external') {
+      if (slotIndex !== 0) return false;
+      return !this.components.some((c) => c.id !== ignoreComponentId && c.mountZone === 'motor_external');
     }
 
     if (def.mountZone === 'contactor_bottom' || def.mountZone === 'contactor_top') {
@@ -412,6 +558,13 @@ export class FreeWorkshopEngine {
         comp.secondaryClosed = true;
         comp.energizedTimerSec = 0;
       } else {
+        const cRe = this.simEngine?.getCircuit?.();
+        const cIm = this.simEngineIm?.getCircuit?.();
+        const dvRe = (cRe?.nodes?.[`int__${comp.id}__L`]?.voltage ?? 0) - (cRe?.nodes?.[`int__${comp.id}__N`]?.voltage ?? 0);
+        const dvIm = (cIm?.nodes?.[`int__${comp.id}__L`]?.voltage ?? 0) - (cIm?.nodes?.[`int__${comp.id}__N`]?.voltage ?? 0);
+        if (Math.hypot(dvRe, dvIm) <= 165) {
+          return `${comp.label}: لا توجد تغذية (230V~ على L-N)`;
+        }
         comp.energizedTimerSec = comp.delaySec || 6;
       }
       this.refreshTerminalsAndSim();
@@ -422,8 +575,23 @@ export class FreeWorkshopEngine {
           : `${comp.label}: الوضع التلقائي (AUTO)`;
     }
 
+    if (comp.kind === 'selector_2pos') {
+      comp.isClosed = !comp.isClosed;
+      this.refreshTerminalsAndSim();
+      return `${comp.label}: ${comp.isClosed ? 'الوضع 1 / AUTO (13-14 مغلق)' : 'الوضع 0 / MAN (13-14 مفتوح)'}`;
+    }
+
+    if (comp.kind === 'selector_3pos') {
+      const nextMap = { 0: -1, [-1]: 1, 1: 0 };
+      comp.selectorPos = nextMap[comp.selectorPos ?? 0] ?? 0;
+      this.refreshTerminalsAndSim();
+      const lbl = comp.selectorPos === -1 ? 'موضع 1 (اتجاه أمامي 13-14)' : comp.selectorPos === 1 ? 'موضع 2 (اتجاه عكسي 13-24)' : 'موضع التوقف (0)';
+      return `${comp.label}: ${lbl}`;
+    }
+
     if (comp.kind === 'thermal_relay_lrd') {
       comp.tripped = !comp.tripped;
+      if (!comp.tripped) comp.thermalRatio = 0;
       this.refreshTerminalsAndSim();
       return comp.tripped
         ? 'المرحل الحراري LRD: عطل/اختبار (95-96 مفتوح، 97-98 مغلق)'
@@ -469,6 +637,8 @@ export class FreeWorkshopEngine {
       fromGrommetKey: extra.fromGrommetKey ?? null,
       toGrommetKey: extra.toGrommetKey ?? null,
       allComponents: this.components,
+      enclosureMode: this.enclosureMode,
+      doorOpenAngle: this.doorOpenAngle,
       trackAllocator
     };
   }
@@ -530,7 +700,7 @@ export class FreeWorkshopEngine {
       bendFlip,
       fromGrommetKey,
       toGrommetKey,
-      useConduit: options.useConduit ?? (isCrossTier && !ctx.fromComp?.kind?.startsWith('jbox_') && !ctx.toComp?.kind?.startsWith('jbox_') && customVias.length === 0),
+      useConduit: options.useConduit ?? (this.enclosureMode !== 'industrial' && isCrossTier && !ctx.fromComp?.kind?.startsWith('jbox_') && !ctx.toComp?.kind?.startsWith('jbox_') && customVias.length === 0),
       customVias,
       manualWaypoints: null,
       waypoints: routeWireWithVias(pFrom, tFrom.exitDir, pTo, tTo.exitDir, customVias, laneOffsetMm, bendFlip, ctx)
@@ -627,7 +797,12 @@ export class FreeWorkshopEngine {
     }
     for (const c of this.components) {
       c.terminals = buildTerminalsForComponent(c);
+      const rotateDir =
+        isDoorMountedZone(c, this.components, this.enclosureMode) && Math.abs(this.doorOpenAngle) > 1e-4;
       for (const t of c.terminals) {
+        if (rotateDir) {
+          t.exitDir = rotateDoorVector(t.exitDir[0], t.exitDir[1], t.exitDir[2], this.doorOpenAngle);
+        }
         this.terminalsById.set(t.id, t);
       }
     }
@@ -635,7 +810,9 @@ export class FreeWorkshopEngine {
       this.wires,
       this.components,
       this.terminalsById,
-      (t) => this.getTerminalWorldPos(t)
+      (t) => this.getTerminalWorldPos(t),
+      this.enclosureMode,
+      this.doorOpenAngle
     );
     this.rebuildSimEngine();
   }
@@ -719,6 +896,7 @@ export class FreeWorkshopEngine {
       addNode(intNode(t.id), t.componentId, role, false);
       const tight = this.tightnessMap[t.id] ?? 1;
       const rCont = tight >= 0.99 ? 0.01 : 0.01 + (1 - tight) * 4.5;
+      const savedTherm = this.terminalThermalMap?.[t.id];
       terminals[t.id] = {
         id: t.id,
         componentId: t.componentId,
@@ -727,12 +905,12 @@ export class FreeWorkshopEngine {
         internalNodeId: intNode(t.id),
         tightness: tight,
         isIntermittent: false,
-        oxidationFactor: 1.0,
+        oxidationFactor: savedTherm?.oxidationFactor ?? 1.0,
         contactResistance: rCont,
         current: 0,
         voltageDrop: 0,
         powerLossW: 0,
-        temperatureC: 25,
+        temperatureC: savedTherm?.temperatureC ?? 25,
         thermalCapacityJPerC: 15,
         coolingCoeffWPerC: 0.4,
         thermalStatus: 'NORMAL'
@@ -834,6 +1012,7 @@ export class FreeWorkshopEngine {
         addSwitchBr(nBrId, intNode(rcdNIn), intNode(rcdNOut), rcdClosed);
       }
 
+      const savedRcdTimer = this.rcdTimerMap?.[rcdComp.id] ?? 0;
       rcds[rcdComp.id] = {
         id: rcdComp.id,
         kind: 'RCD',
@@ -849,7 +1028,7 @@ export class FreeWorkshopEngine {
             : undefined,
         neutralBranchId: nBrId,
         measuredResidualCurrentMa: 0,
-        tripDelayTimerSec: 0
+        tripDelayTimerSec: savedRcdTimer
       };
     });
 
@@ -867,6 +1046,8 @@ export class FreeWorkshopEngine {
           addSwitchBr(`br_${c.id}_N`, intNode(`${c.id}__N_IN`), intNode(`${c.id}__N_OUT`), closed, 0.008);
         }
         const stdIn = mcbDef.supportedRatings.includes(c.ratingA) ? c.ratingA : mcbDef.defaultRatingA;
+        const threshold = stdIn * stdIn * 5;
+        const savedMcbTherm = this.mcbThermalMap?.[c.id];
         mcbs[c.id] = {
           id: c.id,
           kind: 'MCB',
@@ -876,10 +1057,13 @@ export class FreeWorkshopEngine {
           state: c.tripped ? 'TRIPPED' : c.isClosed ? 'CLOSED' : 'OPEN',
           tripReason: c.tripped ? 'MAGNETIC_SHORT_CIRCUIT' : c.isClosed ? 'NONE' : 'MANUAL_OFF',
           phaseBranchId: mcbDef.polesList ? `br_${c.id}_${mcbDef.polesList[0]}` : `br_${c.id}_L`,
+          ...(mcbDef.polesList && mcbDef.polesList.length > 1
+            ? { extraPhaseBranchIds: mcbDef.polesList.slice(1).map((ph) => `br_${c.id}_${ph}`) }
+            : {}),
           ...(mcbDef.polesList ? {} : { neutralBranchId: `br_${c.id}_N` }),
-          thermalEnergyAccumulated: 0,
-          thermalTripThreshold: stdIn * stdIn * 5,
-          thermalLoadPercent: 0,
+          thermalEnergyAccumulated: savedMcbTherm?.thermalEnergyAccumulated ?? 0,
+          thermalTripThreshold: threshold,
+          thermalLoadPercent: savedMcbTherm?.thermalLoadPercent ?? 0,
           coolingRateK: 0.15
         };
       }
@@ -945,14 +1129,45 @@ export class FreeWorkshopEngine {
     };
   }
 
-  rebuildSimEngine() {
+  snapshotSimRuntimeState(snapRe, snapIm) {
+    const cRe = snapRe?.circuit ?? this.simEngine?.getCircuit?.();
+    const cIm = snapIm?.circuit ?? this.simEngineIm?.getCircuit?.();
+    if (cRe?.terminals) {
+      for (const [tid, term] of Object.entries(cRe.terminals)) {
+        const tempIm = cIm?.terminals?.[tid]?.temperatureC ?? 25;
+        this.terminalThermalMap[tid] = {
+          temperatureC: Math.max(term.temperatureC ?? 25, tempIm),
+          oxidationFactor: Math.max(term.oxidationFactor ?? 1.0, cIm?.terminals?.[tid]?.oxidationFactor ?? 1.0)
+        };
+      }
+    }
+    if (cRe?.mcbs) {
+      for (const [id, mcb] of Object.entries(cRe.mcbs)) {
+        const prev = this.mcbThermalMap[id] ?? { thermalEnergyAccumulated: 0, thermalLoadPercent: 0 };
+        this.mcbThermalMap[id] = {
+          thermalEnergyAccumulated: Math.max(prev.thermalEnergyAccumulated, mcb.thermalEnergyAccumulated ?? 0),
+          thermalLoadPercent: Math.max(prev.thermalLoadPercent, mcb.thermalLoadPercent ?? 0)
+        };
+      }
+    }
+    if (cRe?.rcds) {
+      for (const [id, rcd] of Object.entries(cRe.rcds)) {
+        this.rcdTimerMap[id] = Math.max(this.rcdTimerMap[id] ?? 0, rcd.tripDelayTimerSec ?? 0);
+      }
+    }
+  }
+
+  rebuildSimEngine({ skipStep = false } = {}) {
+    this.snapshotSimRuntimeState();
     this.simEngine = new ElectricalSimulationEngine(this.compileCircuitModel('re'));
     this.simEngineIm =
       this.supplyMode === 'three_400v'
         ? new ElectricalSimulationEngine(this.compileCircuitModel('im'))
         : null;
-    this.lastBranchCurrents = {};
-    this.lastTelemetry = this.step(0.02);
+    if (!skipStep) {
+      this.lastBranchCurrents = {};
+      this.lastTelemetry = this.step(0.02);
+    }
   }
 
   computePhaseLabels() {
@@ -1049,7 +1264,8 @@ export class FreeWorkshopEngine {
       motorDirection: motorDirMap,
       tightnessMap: this.tightnessMap,
       ampacityForMm2,
-      supplyMode: this.supplyMode
+      supplyMode: this.supplyMode,
+      enclosureMode: this.enclosureMode
     });
     this.lastComplianceFindings = findings;
     return findings;
@@ -1147,7 +1363,8 @@ export class FreeWorkshopEngine {
     }
 
     if (structureChanged) {
-      this.rebuildSimEngine();
+      this.rebuildSimEngine({ skipStep: true });
+      structureChanged = false;
     }
 
     let snap = this.simEngine.step(safeDt);
@@ -1170,31 +1387,97 @@ export class FreeWorkshopEngine {
     };
 
     for (const [id, brk] of Object.entries(snap.circuit.mcbs)) {
-      if (brk.state === 'TRIPPED') {
+      const brkIm = snapIm?.circuit?.mcbs?.[id];
+      if (brk.state === 'TRIPPED' || brkIm?.state === 'TRIPPED') {
         const mc = this.components.find((x) => x.id === id);
         if (mc && !mc.tripped) {
-          mc.tripped = true;
-          mc.isClosed = false;
-        }
-      }
-    }
-    // Check 3-phase L1/L2/L3 poles on mcb_3p so phase-to-phase faults on L2-L3 also trip immediately
-    for (const mc of this.components) {
-      if (mc.kind === 'mcb_3p' && !mc.tripped && mc.isClosed) {
-        const maxPoleI = Math.max(brRms(`br_${mc.id}_L1`), brRms(`br_${mc.id}_L2`), brRms(`br_${mc.id}_L3`));
-        if (maxPoleI > (mc.ratingA || 16) * 5) {
           mc.tripped = true;
           mc.isClosed = false;
           structureChanged = true;
         }
       }
     }
+    // Check true RMS phasor pole currents across all poles (L1/L2/L3) in 3P/1P+N MCBs
+    // so L2/L3 400V faults accumulate full I²·t thermal load and magnetic curve trip cleanly.
+    const nonTripMult = getActiveStandard().breakers.nonTripMultiplier;
+    for (const mc of this.components) {
+      if ((mc.kind === 'mcb_3p' || mc.kind === 'mcb_1pn') && !mc.tripped && mc.isClosed) {
+        const mcbSpec = getDeviceSpec(mc.kind)?.electrical?.mcb;
+        const stdIn = mcbSpec && mcbSpec.supportedRatings.includes(mc.ratingA) ? mc.ratingA : (mc.ratingA || mcbSpec?.defaultRatingA || 16);
+        const curveMult = getCurveMagneticMultiplier(mcbSpec?.curve || 'C');
+        const poleIds = mc.kind === 'mcb_3p'
+          ? [`br_${mc.id}_L1`, `br_${mc.id}_L2`, `br_${mc.id}_L3`]
+          : [`br_${mc.id}_L`];
+        const maxPoleI = Math.max(...poleIds.map((bid) => brRms(bid)));
+        if (Number.isFinite(maxPoleI) && maxPoleI >= stdIn * curveMult) {
+          mc.tripped = true;
+          mc.isClosed = false;
+          structureChanged = true;
+        } else if (this.simEngineIm && Number.isFinite(maxPoleI)) {
+          const threshold = stdIn * stdIn * 5;
+          const prev = this.mcbThermalMap[mc.id]?.thermalEnergyAccumulated ?? 0;
+          const nonTripA = nonTripMult * stdIn;
+          let nextE = prev;
+          if (maxPoleI > nonTripA) {
+            nextE += (maxPoleI * maxPoleI - nonTripA * nonTripA) * safeDt;
+          } else {
+            nextE *= Math.exp(-0.15 * safeDt);
+            if (nextE < 1e-3) nextE = 0;
+          }
+          const coreMax = Math.max(
+            snap.circuit.mcbs[mc.id]?.thermalEnergyAccumulated ?? 0,
+            snapIm?.circuit?.mcbs?.[mc.id]?.thermalEnergyAccumulated ?? 0
+          );
+          nextE = Math.min(threshold, Math.max(nextE, coreMax));
+          this.mcbThermalMap[mc.id] = {
+            thermalEnergyAccumulated: nextE,
+            thermalLoadPercent: Math.min(100, Math.max(0, (nextE / threshold) * 100))
+          };
+          if (nextE >= threshold) {
+            mc.tripped = true;
+            mc.isClosed = false;
+            structureChanged = true;
+          }
+        }
+      }
+    }
     for (const [id, rcdSnap] of Object.entries(snap.circuit.rcds)) {
-      if (rcdSnap?.state === 'TRIPPED') {
-        const rc = this.components.find((x) => x.id === id);
+      const rcdIm = snapIm?.circuit?.rcds?.[id];
+      const rc = this.components.find((x) => x.id === id);
+      if (rcdSnap?.state === 'TRIPPED' || rcdIm?.state === 'TRIPPED') {
         if (rc && !rc.tripped) {
           rc.tripped = true;
           rc.isClosed = false;
+          structureChanged = true;
+        }
+      } else if (rc && !rc.tripped && rc.isClosed && rcdSnap) {
+        // Compute true combined RMS vector sum residual current (re + j*im) so 30mA leakage
+        // on 120°/240° phases (L2/L3) trips reliably below 0.04s.
+        const rcdBids = [
+          rcdSnap.phaseBranchId,
+          ...(Array.isArray(rcdSnap.extraPhaseBranchIds) ? rcdSnap.extraPhaseBranchIds : []),
+          rcdSnap.neutralBranchId
+        ];
+        const sumRe = rcdBids.reduce((s, bid) => s + (snap.circuit.branches[bid]?.current ?? 0), 0);
+        const sumIm = this.simEngineIm
+          ? rcdBids.reduce((s, bid) => s + (snapIm?.circuit?.branches[bid]?.current ?? 0), 0)
+          : 0;
+        const residualMa = this.simEngineIm
+          ? Math.hypot(sumRe, sumIm) * 1000
+          : Math.abs(Math.abs(snap.circuit.branches[rcdSnap.phaseBranchId]?.current ?? 0) - Math.abs(snap.circuit.branches[rcdSnap.neutralBranchId]?.current ?? 0)) * 1000;
+        const sensMa = rcdSnap.sensitivityMa || 30;
+        if (Number.isFinite(residualMa) && residualMa >= sensMa) {
+          const prevDelay = this.rcdTimerMap[rc.id] ?? 0;
+          const nextDelay = Math.max(prevDelay + safeDt, rcdSnap.tripDelayTimerSec ?? 0, rcdIm?.tripDelayTimerSec ?? 0);
+          this.rcdTimerMap[rc.id] = nextDelay;
+          const maxAllowedDelay = residualMa >= sensMa * 4 ? 0.01 : 0.02;
+          if (nextDelay >= maxAllowedDelay) {
+            rc.tripped = true;
+            rc.isClosed = false;
+            structureChanged = true;
+          }
+        } else {
+          this.rcdTimerMap[rc.id] = 0;
         }
       }
     }
@@ -1251,18 +1534,42 @@ export class FreeWorkshopEngine {
           c.energizedTimerSec = 0;
           if (prevDone) structureChanged = true;
         }
+      } else if (c.kind === 'thermal_relay_lrd') {
+        let maxPoleI = c.attachedToId
+          ? Math.max(brRms(`br_${c.id}_p1`), brRms(`br_${c.id}_p2`), brRms(`br_${c.id}_p3`))
+          : 0;
+        if (!c.attachedToId) {
+          const sumByPort = { T1_OUT: 0, T2_OUT: 0, T3_OUT: 0 };
+          for (const w of this.wires) {
+            for (const pk of ['T1_OUT', 'T2_OUT', 'T3_OUT']) {
+              const tid = `${c.id}__${pk}`;
+              if (w.fromTerminalId === tid || w.toTerminalId === tid) {
+                sumByPort[pk] += brRms(w.id);
+              }
+            }
+          }
+          maxPoleI = Math.max(sumByPort.T1_OUT, sumByPort.T2_OUT, sumByPort.T3_OUT);
+        }
+        const dialA = Math.max(1, c.ratingA || 16);
+        if (maxPoleI > dialA * 1.15 && !c.tripped) {
+          const ratio = maxPoleI / dialA;
+          c.thermalRatio = Math.min(1, (c.thermalRatio || 0) + safeDt * (ratio * ratio - 1) * 0.28);
+          if (c.thermalRatio >= 1) {
+            c.tripped = true;
+            structureChanged = true;
+          }
+        } else if (!c.tripped && (c.thermalRatio || 0) > 0) {
+          c.thermalRatio = Math.max(0, c.thermalRatio - safeDt * 0.25);
+        }
       }
     }
 
     if (structureChanged) {
-      this.simEngine = new ElectricalSimulationEngine(this.compileCircuitModel('re'));
-      this.simEngineIm =
-        this.supplyMode === 'three_400v'
-          ? new ElectricalSimulationEngine(this.compileCircuitModel('im'))
-          : null;
+      this.rebuildSimEngine({ skipStep: true });
       snap = this.simEngine.step(safeDt);
       snapIm = this.simEngineIm ? this.simEngineIm.step(safeDt) : null;
     }
+    this.snapshotSimRuntimeState(snap, snapIm);
 
     const rmsCurrents = {};
     for (const id of Object.keys(snap.circuit.branches)) {
@@ -1272,15 +1579,21 @@ export class FreeWorkshopEngine {
 
     const phaseLabels = this.computePhaseLabels();
     const contactorEnergized = {};
+    const telerupteurCoilEnergized = {};
     const lampLitRatio = {};
     const bellRinging = {};
     const timerRemaining = {};
+    const thermalLoadByComp = {};
     const motorRunning = {};
     const motorDirection = {};
 
     for (const c of this.components) {
       if (c.kind === 'contactor_3p') {
         contactorEnergized[c.id] = c.isClosed;
+      } else if (c.kind === 'telerupteur') {
+        telerupteurCoilEnergized[c.id] = Boolean(c.prevCoilEnergized);
+      } else if (c.kind === 'thermal_relay_lrd') {
+        thermalLoadByComp[c.id] = c.tripped ? 1 : Number((c.thermalRatio || 0).toFixed(2));
       } else if (c.kind === 'minuterie') {
         timerRemaining[c.id] = Number((c.energizedTimerSec || 0).toFixed(1));
       } else if (c.kind === 'lamp_e27') {
@@ -1289,7 +1602,7 @@ export class FreeWorkshopEngine {
       } else if (c.kind === 'bell_230v') {
         const v = nodeDiff(`int__${c.id}__L`, `int__${c.id}__N`);
         bellRinging[c.id] = v > 155;
-      } else if (c.kind === 'pilot_green' || c.kind === 'pilot_red') {
+      } else if (c.kind === 'pilot_green' || c.kind === 'pilot_red' || c.kind === 'pilot_orange') {
         const v = nodeDiff(`int__${c.id}__X1`, `int__${c.id}__X2`);
         lampLitRatio[c.id] = Math.max(0, Math.min(1, v / 220));
       } else if (c.kind === 'motor_3p') {
@@ -1305,10 +1618,14 @@ export class FreeWorkshopEngine {
           motorRunning[c.id] = false;
           motorDirection[c.id] = 'stopped';
         } else if (this.supplyMode === 'three_400v') {
+          const hasPhaseShort = pU.size > 1 || pV.size > 1 || pW.size > 1;
           const u1 = pU.has('L1') ? 'L1' : pU.has('L2') ? 'L2' : pU.has('L3') ? 'L3' : null;
           const v1 = pV.has('L1') ? 'L1' : pV.has('L2') ? 'L2' : pV.has('L3') ? 'L3' : null;
           const w1 = pW.has('L1') ? 'L1' : pW.has('L2') ? 'L2' : pW.has('L3') ? 'L3' : null;
-          if (!u1 || !v1 || !w1 || u1 === v1 || v1 === w1 || u1 === w1) {
+          if (hasPhaseShort) {
+            motorRunning[c.id] = false;
+            motorDirection[c.id] = 'phase_short';
+          } else if (!u1 || !v1 || !w1 || u1 === v1 || v1 === w1 || u1 === w1) {
             motorRunning[c.id] = false;
             motorDirection[c.id] = 'phase_loss';
           } else {
@@ -1318,19 +1635,22 @@ export class FreeWorkshopEngine {
             motorDirection[c.id] = isFwd ? 'forward' : 'reverse';
           }
         } else {
-          const hasLine = vu > 110 || vv > 110;
-          const hasReturn = nodeDiff(`int__${c.id}__U1`, `int__${c.id}__V1`) > 100 || nodeDiff(`int__${c.id}__U1`, `int__${c.id}__W1`) > 100;
-          motorRunning[c.id] = hasLine && hasReturn;
-          motorDirection[c.id] = motorRunning[c.id] ? 'forward' : 'stopped';
+          // 3-phase asynchronous motor cannot rotate on single-phase 230V supply
+          motorRunning[c.id] = false;
+          motorDirection[c.id] = 'phase_loss';
         }
       }
     }
 
     const rcds = this.components.filter((c) => c.kind === 'rcd_main' || c.kind === 'rcd_4p');
-    const anyTripped = Boolean(
-      rcds.some((r) => r.tripped) || this.components.some((c) => c.tripped) || snap.activeEvents.some((e) => e.severity === 'TRIP')
+    const mainSupplyTripped = Boolean(
+      rcds.some((r) => r.tripped) ||
+      this.components.some((c) => (c.kind === 'mcb_1pn' || c.kind === 'mcb_3p') && c.tripped) ||
+      snap.activeEvents.some((e) => e.severity === 'TRIP')
     );
-    const totalA = anyTripped
+    const lrdTripped = this.components.some((c) => c.kind === 'thermal_relay_lrd' && c.tripped);
+    const anyTripped = Boolean(mainSupplyTripped || lrdTripped || this.components.some((c) => c.tripped));
+    const totalA = mainSupplyTripped
       ? 0
       : this.supplyMode === 'three_400v'
         ? Math.max(rmsCurrents['br_mains'] ?? 0, rmsCurrents['br_mains_ph2'] ?? 0, rmsCurrents['br_mains_ph3'] ?? 0)
@@ -1340,20 +1660,26 @@ export class FreeWorkshopEngine {
     const complianceFindings = this.validateWiring(snap, phaseLabels, motorDirection, rmsCurrents);
 
     const telemetry = {
-      totalVoltageV: anyTripped ? 0 : this.supplyMode === 'three_400v' ? 400 : 230,
+      totalVoltageV: mainSupplyTripped ? 0 : this.supplyMode === 'three_400v' ? 400 : 230,
       totalCurrentA: Number(totalA.toFixed(2)),
-      isPowered: Boolean(rcds.some((r) => r.isClosed && !r.tripped) && !anyTripped),
+      isPowered: Boolean(rcds.some((r) => r.isClosed && !r.tripped) && !mainSupplyTripped),
       isTripped: anyTripped,
-      tripReason: anyTripped ? snap.activeEvents.find((e) => e.severity === 'TRIP')?.message ?? 'فصل القاطع' : null,
+      tripReason: mainSupplyTripped
+        ? snap.activeEvents.find((e) => e.severity === 'TRIP')?.message ?? 'فصل القاطع'
+        : lrdTripped
+          ? 'فصل المرحل الحراري LRD'
+          : null,
       componentCount: this.components.length,
       dinDeviceCount: this.getDinDeviceCount(),
       wireCount: this.wires.length,
       supplyMode: this.supplyMode,
       energizedNodes,
       contactorEnergized,
+      telerupteurCoilEnergized,
       lampLitRatio,
       bellRinging,
       timerRemaining,
+      thermalLoadByComp,
       motorRunning,
       motorDirection,
       complianceFindings,
@@ -1365,6 +1691,18 @@ export class FreeWorkshopEngine {
 
   getTelemetry() {
     return this.lastTelemetry;
+  }
+
+  getTerminalVoltageDiffRms(termIdA, termIdB = null) {
+    const cRe = this.simEngine?.getCircuit?.();
+    const cIm = this.simEngineIm?.getCircuit?.();
+    if (!cRe?.nodes?.[termIdA]) return 0;
+    const reA = cRe.nodes[termIdA]?.voltage ?? 0;
+    const imA = cIm?.nodes?.[termIdA]?.voltage ?? 0;
+    if (!termIdB) return Math.hypot(reA, imA);
+    const reB = cRe.nodes[termIdB]?.voltage ?? 0;
+    const imB = cIm?.nodes?.[termIdB]?.voltage ?? 0;
+    return Math.hypot(reA - reB, imA - imB);
   }
 
   getBranchCurrents() {

@@ -2,15 +2,23 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Disjoncteur 406771 - 3D Lab</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>صنعة 2 — المختبر الكهربائي 3D | CFPA الحمامات - تبسة</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./assets/branding/cfpa_logo.jpg" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='24' font-size='24'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
+  <link rel="preload" href="./assets/fonts/cairo-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/fonts/cairo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/fonts/oswald-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="modulepreload" href="./vendor/three/build/three.module.js" />
   <link rel="stylesheet" href="./src/styles/main.css" />
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
       }
     }
   </script>
@@ -21,39 +29,60 @@
       <div id="lampStatus" class="lit">مصباح الغرفة (LED): مضيء 💡</div>
       <div id="mnaReadout">230.0V • 0.43A • 100W • 25.0°C</div>
       <div id="safetyAlertPill"></div>
+      <div id="wsIndBar" style="display:none;" role="region" aria-label="تمارين العلبة الصناعية">
+        <button class="ws-ind-chip" data-ind-tp="free" type="button">🏭 خزانة حرة</button>
+        <button class="ws-ind-chip active" data-ind-tp="101" type="button">⚡ IND 01: DOL</button>
+        <button class="ws-ind-chip" data-ind-tp="102" type="button">🔄 IND 02: عكس 1-0-2</button>
+        <button class="ws-ind-chip" data-ind-tp="103" type="button">⏱️ IND 03: AUTO/MAN</button>
+      </div>
       <div id="wsTpBanner" style="display:none;">
         <div class="ws-tp-head">
           <span id="wsTpTitle"></span>
-          <button id="wsTpExitBtn" type="button" title="إغلاق شريط التمرين">✕</button>
+          <div class="ws-tp-head-btns">
+            <button id="wsTpCollapseBtn" class="ws-tp-icon-btn" type="button" aria-expanded="true" title="طي/توسيع تفاصيل التمرين">▾</button>
+            <button id="wsTpExitBtn" type="button" title="إغلاق شريط التمرين" aria-label="إغلاق شريط التمرين">✕</button>
+          </div>
         </div>
         <div id="wsTpGoal" class="ws-tp-goal"></div>
         <div class="ws-tp-actions">
           <button id="wsTpVerifyBtn" class="ws-tp-btn primary" type="button">✅ فحص التركيب</button>
           <button id="wsTpSolutionBtn" class="ws-tp-btn" type="button">👁️ الحل النموذجي</button>
-          <a id="wsTpParallelLink" class="ws-tp-btn link" href="./parallel.html?tp=1">📖 المخطط 2.5D</a>
+          <button id="wsTpExportBtn" class="ws-tp-btn" type="button">📐 تصدير المخطط</button>
+          <a id="wsTpParallelLink" class="ws-tp-btn link" href="./parallel.html?tp=1">📖 المخطط <bdi dir="ltr">2.5D</bdi></a>
         </div>
       </div>
       <div id="wsLiveGuide" style="display:none;"></div>
-      <div id="wsSelectedBar" style="display:none;">
-        <span id="wsSelectedTitle"></span>
-        <button id="wsRatingBtn" class="ws-act-btn" type="button" style="display:none;"></button>
-        <button id="wsMoveBtn" class="ws-act-btn move" type="button">↔ نقل</button>
-        <button id="wsDeleteCompBtn" class="ws-act-btn danger" type="button">🗑 حذف</button>
-      </div>
       <div id="meterCard">
         <div class="meter-sub" id="meterPairLabel">فاحص الجهد الرقمي — المس أي نقطة</div>
         <div class="meter-lcd" id="meterLcd" dir="ltr">--- V AC</div>
-        <div class="meter-sub" id="meterHint">انقر مجدداً على نقطتين لقياس الفرق (<span dir="ltr">V_A − V_B</span>)</div>
+        <div class="meter-sub" id="meterHint">انقر مجدداً على نقطتين لقياس الفرق (<bdi dir="ltr">V_A − V_B</bdi>)</div>
       </div>
     </div>
     <div id="topActions">
-      <button id="menuBtn" class="top-pill" type="button" aria-label="القائمة">☰ القائمة</button>
-      <button id="wsLockBtn" class="top-pill ws-only" type="button" style="display:none;">🔓 حر</button>
-      <button id="wsFlipBtn" class="top-pill ws-only" type="button" style="display:none;">🔄 خلف اللوحة</button>
-      <button id="resetCamBtn" type="button" title="وسط اللوحة">🏠 وسط اللوحة</button>
-      <button id="wsHelpBtn" class="top-pill ws-only" type="button" style="display:none;" title="دليل الاستخدام">❓</button>
+      <button id="menuBtn" class="top-pill" type="button" aria-label="القائمة" aria-expanded="false" aria-controls="lessonsDrawer" data-i18n="ui.menu">☰ القائمة</button>
+      <button id="wsExitLabBtn" class="top-pill ws-entry ws-only" type="button" style="display:none;" data-i18n="ui.exit_workshop">← المختبر</button>
+      <button id="xrayBtn" class="top-pill" type="button" title="شفافية القطع ومشاهدة الأجزاء الداخلية (X)" aria-pressed="false" data-i18n="ui.xray">👁️ شفافية</button>
+      <button id="resetCamBtn" type="button" title="وسط اللوحة" data-i18n="ui.center_board">🏠 وسط اللوحة</button>
+      <div class="top-more-wrap">
+        <button id="topMoreBtn" class="top-pill" type="button" aria-expanded="false" aria-controls="topMoreMenu" aria-haspopup="true" data-i18n="ui.more_tools">⋮ المزيد</button>
+        <div id="topMoreMenu" class="top-more-menu" role="menu" aria-label="أدوات العرض الإضافية" hidden>
+          <button id="explodeBtn" class="top-pill" type="button" role="menuitemcheckbox" title="عرض مفكك (E)" aria-checked="false" data-i18n="ui.explode">💥 تفكيك</button>
+          <button id="labelsBtn" class="top-pill" type="button" role="menuitemcheckbox" title="تسميات المرابط 3D (L)" aria-checked="false" data-i18n="ui.labels">🏷️ التسميات</button>
+          <button id="flowChartBtn" class="top-pill" type="button" role="menuitemcheckbox" title="المخطط الانسيابي الحي (F)" aria-checked="false" data-i18n="ui.flow">🔀 المخطط</button>
+          <button id="assembleBtn" class="top-pill" type="button" role="menuitemcheckbox" title="تشغيل خطوات التسليك (Space)" aria-checked="false" data-i18n="ui.assemble">▶️ تجميع</button>
+          <button id="wsLockBtn" class="top-pill ws-only" type="button" role="menuitem" style="display:none;">🔓 حر</button>
+          <button id="wsExportBtn" class="top-pill ws-only" type="button" role="menuitem" style="display:none;" title="تصدير مخطط متعدد الأسلاك برموز IEC 60617" data-i18n="ws.btn_export">📐 مخطط متعدد الأسلاك</button>
+          <button id="wsCoverBtn" class="top-pill ws-only" type="button" role="menuitem" style="display:none;">🚪 فتح الباب</button>
+          <button id="wsFlipBtn" class="top-pill ws-only" type="button" role="menuitem" style="display:none;">🔄 خلف اللوحة</button>
+          <button id="wsHelpBtn" class="top-pill ws-only" type="button" role="menuitem" style="display:none;" title="دليل الاستخدام" data-i18n="ws.btn_help">❓ دليل الورشة</button>
+          <button id="soundBtn" class="top-pill" type="button" role="menuitemcheckbox" aria-checked="true" title="الصوتيات الكهربائية">🔊 الصوت</button>
+          <button id="langCycleBtn" class="top-pill" type="button" role="menuitem" title="تبديل اللغة (AR / FR / EN)">🌐 عربي</button>
+          <button id="hudCleanBtn" class="top-pill" type="button" role="menuitemcheckbox" aria-checked="false" title="إخفاء الأشرطة للعرض والسبورة" data-i18n="ui.clean_mode">🎥 إخفاء الأشرطة</button>
+        </div>
+      </div>
     </div>
   </div>
+  <button id="hudRestoreBtn" class="top-pill hud-restore-btn" type="button" style="display:none;" data-i18n="ui.restore_hud">👁️ إظهار الأدوات</button>
 
   <div id="wsOnboardingModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="wsObTitle">
     <div class="ws-ob-card">
@@ -70,37 +99,35 @@
   </div>
 
   <div id="lessonsBackdrop"></div>
-  <div id="lessonsDrawer">
+  <div id="lessonsDrawer" role="dialog" aria-modal="true" aria-labelledby="lessonsDrawerTitle">
     <div class="lessons-head">
-      <span class="lessons-head-title">القائمة الرئيسية</span>
-      <button id="lessonsCloseBtn" type="button">إغلاق ✕</button>
+      <span id="lessonsDrawerTitle" class="lessons-head-title" data-i18n="drawer.title">القائمة الرئيسية</span>
+      <button id="lessonsCloseBtn" type="button" aria-label="إغلاق القائمة" data-i18n="drawer.close">إغلاق ✕</button>
     </div>
-    <div class="drawer-tabs" role="tablist">
-      <button class="drawer-tab active" data-drawer-tab="lessons" type="button">📚 التمارين (<span dir="ltr">6</span>)</button>
-      <button class="drawer-tab" data-drawer-tab="workshop" type="button">🛠️ الورشة 3D</button>
-      <button class="drawer-tab" data-drawer-tab="parallel" type="button">📖 المخطط 2.5D</button>
-      <button class="drawer-tab" data-drawer-tab="settings" type="button">⚙️ الأدوات</button>
+    <div class="drawer-tabs" role="tablist" aria-label="أقسام القائمة">
+      <button id="drawerTabLessons" class="drawer-tab active" data-drawer-tab="lessons" type="button" role="tab" aria-selected="true" aria-controls="drawerPaneLessons" data-i18n="drawer.tab_lessons">📚 التمارين (<bdi dir="ltr">9</bdi>)</button>
+      <button id="drawerTabWorkshop" class="drawer-tab" data-drawer-tab="workshop" type="button" role="tab" aria-selected="false" aria-controls="drawerPaneWorkshop" data-i18n="drawer.tab_workshop">🛠️ الورشة <bdi dir="ltr">3D</bdi></button>
+      <button id="drawerTabParallel" class="drawer-tab" data-drawer-tab="parallel" type="button" role="tab" aria-selected="false" aria-controls="drawerPaneParallel" data-i18n="drawer.tab_parallel">📖 المخطط <bdi dir="ltr">2.5D</bdi></button>
+      <button id="drawerTabSettings" class="drawer-tab" data-drawer-tab="settings" type="button" role="tab" aria-selected="false" aria-controls="drawerPaneSettings" data-i18n="drawer.tab_settings">⚙️ الأدوات</button>
     </div>
-    <div id="lessonsToast"></div>
-    <div class="drawer-pane active" data-drawer-pane="lessons">
+    <div id="lessonsToast" role="status" aria-live="polite"></div>
+    <div id="drawerPaneLessons" class="drawer-pane active" data-drawer-pane="lessons" role="tabpanel" aria-labelledby="drawerTabLessons">
       <div id="lessonsList"></div>
     </div>
-    <div class="drawer-pane" data-drawer-pane="workshop">
+    <div id="drawerPaneWorkshop" class="drawer-pane" data-drawer-pane="workshop" role="tabpanel" aria-labelledby="drawerTabWorkshop">
       <div class="drawer-section-grid">
-        <button id="workshopBtn" class="top-pill ws-entry" type="button">🛠️ الورشة الحرة</button>
-        <button id="wsSupplyBtn" class="top-pill ws-only" type="button" style="display:none;"><span dir="ltr">230V 1~</span></button>
+        <button id="workshopBtn" class="top-pill ws-entry" type="button" data-i18n="drawer.workshop_btn">🛠️ الورشة الحرة</button>
+        <button id="wsSupplyBtn" class="top-pill ws-only" type="button" style="display:none;"><bdi dir="ltr">230V 1~</bdi></button>
         <button class="dock-btn neutral ws-only" id="wsBoardBtn" type="button" style="display:none;">👁️ إخفاء اللوحة</button>
-        <button class="dock-btn neutral ws-only" id="wsCoverBtn" type="button" style="display:none;">📦 إغلاق العلبة</button>
         <button class="dock-btn neutral ws-only" id="wsFinishBtn" type="button" style="display:none;">🎨 لون اللوحة</button>
         <button class="dock-btn off ws-only" id="wsResetBtn" type="button" style="display:none;">🗑️ تصفير الورشة</button>
       </div>
     </div>
-    <div class="drawer-pane" data-drawer-pane="settings">
+    <div id="drawerPaneSettings" class="drawer-pane" data-drawer-pane="settings" role="tabpanel" aria-labelledby="drawerTabSettings">
       <div class="drawer-section-grid">
-        <button id="flowBtn" class="top-pill flow-on" type="button">⚡ إظهار التيار</button>
-        <button id="meterBtn" class="top-pill" type="button">📟 ملتيمتر القياس</button>
-        <button id="aboutCenterBtn" class="top-pill" type="button">🏛️ التعريف بالمركز</button>
-        <button id="lessonsBtn" type="button" style="display:none;">📚 التمارين (<span dir="ltr">1/6</span>)</button>
+        <button id="flowBtn" class="top-pill flow-on" type="button" data-i18n="drawer.flow_btn">⚡ إظهار التيار</button>
+        <button id="meterBtn" class="top-pill" type="button" data-i18n="drawer.meter_btn">📟 ملتيمتر القياس</button>
+        <button id="aboutCenterBtn" class="top-pill" type="button" data-i18n="drawer.about_btn">🏛️ التعريف بالمركز</button>
       </div>
     </div>
     <div class="drawer-pane" data-drawer-pane="parallel">
@@ -125,24 +152,32 @@
   </div>
 
   <div id="bottomDock">
+    <div id="assemblyBar" style="display:none;" role="region" aria-label="تسلسل التسليك المتحرك">
+      <button id="asmPrevBtn" type="button" title="السلك السابق">⏮</button>
+      <button id="asmPlayBtn" type="button" title="تشغيل / إيقاف مؤقت">▶</button>
+      <button id="asmNextBtn" type="button" title="السلك التالي">⏭</button>
+      <input id="asmRange" type="range" min="0" max="100" value="0" aria-label="تقدم التجميع" />
+      <span id="asmStepTitle">1 / 4</span>
+      <button id="asmCloseBtn" type="button" title="إغلاق شريط التجميع">✕</button>
+    </div>
     <div id="focusRow">
-      <button class="focus-chip active" data-zone="all" type="button">⌖ الكل</button>
-      <button class="focus-chip" data-zone="panel" type="button">🔌 اللوحة</button>
-      <button class="focus-chip" data-zone="jbox" type="button">📦 التفرع</button>
-      <button class="focus-chip" data-zone="bottom" type="button">💡 الإضاءة</button>
+      <button class="focus-chip active" data-zone="all" type="button" data-i18n="ui.focus_all">⌖ الكل</button>
+      <button class="focus-chip" data-zone="panel" type="button" data-i18n="ui.focus_panel">🔌 اللوحة</button>
+      <button class="focus-chip" data-zone="jbox" type="button" data-i18n="ui.focus_jbox">📦 التفرع</button>
+      <button class="focus-chip" data-zone="bottom" type="button" data-i18n="ui.focus_bottom">💡 الإضاءة</button>
     </div>
     <div id="drawer">
       <div class="drawer-row">
         <label for="labelInput">تسمية الملصق:</label>
-        <input id="labelInput" type="text" value="Éclairage" maxlength="16" placeholder="مثال: إنارة / Prises" />
+        <input id="labelInput" type="text" value="إنارة" maxlength="16" placeholder="مثال: إنارة / مآخذ" />
       </div>
       <div class="drawer-row">
         <label for="brightnessRange">💡 شدة الإضاءة:</label>
-        <input id="brightnessRange" type="range" min="25" max="200" step="5" value="140" style="flex:1;accent-color:#facc15;cursor:pointer;" />
-        <span id="brightnessVal" style="color:#fde047;font-size:12px;font-weight:700;min-width:42px;text-align:left;">140%</span>
+        <input id="brightnessRange" class="drawer-range" type="range" min="25" max="200" step="5" value="140" />
+        <span id="brightnessVal" class="drawer-val-pill" dir="ltr">140%</span>
       </div>
       <div class="screw-actions">
-        <button class="action-btn" id="rcdTestBtn" type="button" style="background:#b45309;">⚡ اختبار التفاضلي (TEST 30mA)</button>
+        <button class="action-btn amber" id="rcdTestBtn" type="button">⚡ اختبار التفاضلي (TEST 30mA)</button>
         <button class="action-btn" id="boxLidBtn" type="button">فتح علبة التفرع</button>
       </div>
       <div class="screw-actions">
@@ -150,17 +185,17 @@
         <button class="action-btn" id="boardVisBtn" type="button">إخفاء لوحة العمل</button>
       </div>
       <div class="screw-actions">
-        <button class="action-btn" id="rearViewBtn" type="button" style="background:#0f766e;">🔄 تدوير اللوحة للخلف (180°)</button>
+        <button class="action-btn teal" id="rearViewBtn" type="button">🔄 تدوير اللوحة للخلف (180°)</button>
       </div>
       <div class="screw-title">لون لوحة العمل:</div>
       <div class="finish-row" id="boardFinishRow"></div>
       <div class="screw-title">اختبارات الأعطال والحماية الكهربائية:</div>
       <div class="screw-actions">
-        <button class="action-btn" id="faultShortBtn" type="button" style="background:#991b1b;">⚡ محاكاة قصر الدارة</button>
-        <button class="action-btn" id="faultLeakBtn" type="button" style="background:#1e40af;">🌊 تسرب أرضي <span dir="ltr">46mA</span></button>
+        <button class="action-btn danger" id="faultShortBtn" type="button">⚡ محاكاة قصر الدارة</button>
+        <button class="action-btn blue" id="faultLeakBtn" type="button">🌊 تسرب أرضي <bdi dir="ltr">46mA</bdi></button>
       </div>
       <div class="screw-actions">
-        <button class="action-btn" id="faultLooseBtn" type="button" style="background:#92400e;">🔥 برغي مرتخٍ (تماس ضعيف)</button>
+        <button class="action-btn warn" id="faultLooseBtn" type="button">🔥 برغي مرتخٍ (تماس ضعيف)</button>
       </div>
       <div class="screw-title">تشطيب قاطعة الإنارة (سلسلة صنعة 2):</div>
       <div class="finish-row" id="finishRow"></div>
@@ -170,7 +205,7 @@
         <button class="action-btn" id="tightenAllBtn" type="button">شد الكل</button>
         <button class="action-btn" id="loosenAllBtn" type="button">فك الكل</button>
       </div>
-      <div class="screw-title">تحريك وتدوير قطع الواغو (مدخل من جهة واحدة فقط):</div>
+      <div class="screw-title">تحريك وتدوير موصلات <bdi dir="ltr">WAGO</bdi>:</div>
       <div class="finish-row" id="wagoSelectRow"></div>
       <div class="screw-actions">
         <button class="action-btn" id="wagoRightBtn" type="button">يمين →</button>
@@ -179,35 +214,41 @@
         <button class="action-btn" id="wagoLeftBtn" type="button">← يسار</button>
       </div>
       <div class="screw-actions">
-        <button class="action-btn" id="wagoRotateBtn" type="button" style="background:#0284c7;">🔄 تدوير جهة المداخل 90° (<span id="wagoDirLabel">أعلى ↑</span>)</button>
+        <button class="action-btn info" id="wagoRotateBtn" type="button">🔄 تدوير جهة المداخل 90° (<span id="wagoDirLabel">أعلى ↑</span>)</button>
         <button class="action-btn" id="wagoResetBtn" type="button">إرجاع الواغو</button>
       </div>
     </div>
     <div id="bottomBar">
       <button id="rcdBtn" class="dock-btn on" type="button">
         <span class="dot"></span>
-        <span id="rcdText">التفاضلي: ON</span>
+        <span id="rcdText" data-i18n="ui.rcd_on">التفاضلي: <bdi dir="ltr">ON</bdi></span>
       </button>
       <button id="toggleBtn" class="dock-btn on" type="button">
         <span class="dot"></span>
-        <span id="statusText">القاطع: ON</span>
+        <span id="statusText" data-i18n="ui.mcb_on">القاطع: <bdi dir="ltr">ON</bdi></span>
       </button>
       <button id="wallSwitchBtn" class="dock-btn on" type="button">
         <span class="dot"></span>
-        <span id="wallSwitchText">الإنارة: ON</span>
+        <span id="wallSwitchText" data-i18n="ui.sw_on">الإنارة: <bdi dir="ltr">ON</bdi></span>
       </button>
       <button id="wallSwitch2Btn" class="dock-btn on" type="button" style="display:none;">
         <span class="dot"></span>
-        <span id="wallSwitch2Text">إنارة 2: ON</span>
+        <span id="wallSwitch2Text" data-i18n="ui.sw2_on">إنارة 2: <bdi dir="ltr">ON</bdi></span>
       </button>
-      <button id="drawerToggleBtn" class="dock-btn neutral" type="button">الأدوات ▾</button>
+      <button id="drawerToggleBtn" class="dock-btn neutral" type="button" data-i18n="ui.tools_open">الأدوات ▾</button>
     </div>
     <div id="workshopDock" style="display:none;">
+      <div id="wsSelectedBar" style="display:none;">
+        <span id="wsSelectedTitle"></span>
+        <button id="wsRatingBtn" class="ws-act-btn" type="button" style="display:none;"></button>
+        <button id="wsMoveBtn" class="ws-act-btn move" type="button">↔ نقل</button>
+        <button id="wsDeleteCompBtn" class="ws-act-btn danger" type="button">🗑 حذف</button>
+      </div>
       <div id="wsQuickFocusRow">
-        <button class="focus-chip" data-ws-view="all" type="button">⌖ الكل</button>
-        <button class="focus-chip" data-ws-view="din" type="button">🔌 القواطع</button>
-        <button class="focus-chip" data-ws-view="field" type="button">📦 التفرع والأحمال</button>
-        <button class="focus-chip" data-ws-view="rear" type="button">🔄 الخلف</button>
+        <button class="focus-chip" data-ws-view="all" type="button" data-i18n="ws.focus_all">⌖ الكل</button>
+        <button class="focus-chip" data-ws-view="din" type="button" data-i18n="ws.focus_din">🔌 القواطع</button>
+        <button class="focus-chip" data-ws-view="field" type="button" data-i18n="ws.focus_field">📦 التفرع والأحمال</button>
+        <button class="focus-chip" data-ws-view="rear" type="button" data-i18n="ws.focus_rear">🔄 الخلف</button>
       </div>
       <div id="wsWireBox" style="display:none;">
         <div id="wsWireHint">اضغط على أي مربط أو المس أي قطعة لاختيار مرابطها وتمديد السلك بحرية</div>
@@ -220,11 +261,17 @@
         <div id="wsCatTabsRow"></div>
         <div id="wsCatalogCardsRow"></div>
       </div>
+      <div id="wsQuickStrip">
+        <button id="wsUndoBtn" class="ws-quick-btn" type="button" disabled title="تراجع عن آخر خطوة" data-i18n="ws.undo">↩ تراجع</button>
+        <button id="wsRedoBtn" class="ws-quick-btn" type="button" disabled title="إعادة الخطوة" data-i18n="ws.redo">↪ إعادة</button>
+        <button id="wsMeterBtn" class="ws-quick-btn" type="button" aria-pressed="false" title="فاحص الجهد بين مربطين" data-i18n="ws.meter">📟 ملتيمتر</button>
+        <button id="wsDockCollapseBtn" class="ws-quick-btn" type="button" aria-expanded="true" title="طي/إظهار اللوحات" data-i18n="ws.collapse">⏬ طي اللوحات</button>
+      </div>
       <div id="wsToolsRow">
-        <button class="dock-btn neutral active" data-ws-tool="interact" type="button">👆 تشغيل</button>
-        <button class="dock-btn neutral" data-ws-tool="place" type="button">➕ القطع</button>
-        <button class="dock-btn neutral" data-ws-tool="wire" type="button">🔌 تسليك</button>
-        <button class="dock-btn neutral" data-ws-tool="screwdriver" type="button">🪛 مفك</button>
+        <button class="dock-btn neutral active" data-ws-tool="interact" type="button" data-i18n="ws.tool_interact">👆 تشغيل</button>
+        <button class="dock-btn neutral" data-ws-tool="place" type="button" data-i18n="ws.tool_place">➕ القطع</button>
+        <button class="dock-btn neutral" data-ws-tool="wire" type="button" data-i18n="ws.tool_wire">🔌 تسليك</button>
+        <button class="dock-btn neutral" data-ws-tool="screwdriver" type="button" data-i18n="ws.tool_screw">🪛 مفك</button>
       </div>
     </div>
   </div>
@@ -232,19 +279,23 @@
   <nav id="appNavBar" role="tablist" aria-label="التنقل الرئيسي">
     <button class="app-nav-btn active" data-app-tab="lab" type="button" role="tab" aria-selected="true">
       <span class="app-nav-ico">⚡</span>
-      <span class="app-nav-lbl">المختبر 3D</span>
+      <span class="app-nav-lbl" data-i18n="ui.nav_lab">المختبر <bdi dir="ltr">3D</bdi></span>
+    </button>
+    <button class="app-nav-btn" data-app-tab="industrial" type="button" role="tab" aria-selected="false">
+      <span class="app-nav-ico">🏭</span>
+      <span class="app-nav-lbl" data-i18n="ui.nav_industrial">الصناعي <bdi dir="ltr">3D</bdi></span>
     </button>
     <button class="app-nav-btn" data-app-tab="safety" type="button" role="tab" aria-selected="false">
       <span class="app-nav-ico">🛡️</span>
-      <span class="app-nav-lbl">الأمن والكفاءة</span>
+      <span class="app-nav-lbl" data-i18n="ui.nav_safety">الأمن والكفاءة</span>
     </button>
     <button class="app-nav-btn" data-app-tab="tools" type="button" role="tab" aria-selected="false">
       <span class="app-nav-ico">🧰</span>
-      <span class="app-nav-lbl">أدوات العمل</span>
+      <span class="app-nav-lbl" data-i18n="ui.nav_tools">أدوات العمل</span>
     </button>
     <button class="app-nav-btn" data-app-tab="career" type="button" role="tab" aria-selected="false">
       <span class="app-nav-ico">💼</span>
-      <span class="app-nav-lbl">المشاريع والعمل</span>
+      <span class="app-nav-lbl" data-i18n="ui.nav_career">المشاريع والعمل</span>
     </button>
   </nav>
   <div id="brandIntroOverlay" role="dialog" aria-modal="true" aria-label="شاشة البداية والتعريف بمركز التكوين المهني" dir="rtl">
@@ -306,20 +357,19 @@
       }
     })();
   </script>
-  <div id="error"></div>
+  <div id="error" role="alert"></div>
   <script>
     (function () {
-      const menuBtn = document.getElementById('menuBtn');
-      const lessonsBtn = document.getElementById('lessonsBtn');
       const tabs = document.querySelectorAll('.drawer-tab');
       const panes = document.querySelectorAll('.drawer-pane');
-      if (menuBtn && lessonsBtn) {
-        menuBtn.addEventListener('click', () => lessonsBtn.click());
-      }
       tabs.forEach((tab) => {
         tab.addEventListener('click', () => {
           const target = tab.dataset.drawerTab;
-          tabs.forEach((t) => t.classList.toggle('active', t === tab));
+          tabs.forEach((t) => {
+            const on = t === tab;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
           panes.forEach((p) => p.classList.toggle('active', p.dataset.drawerPane === target));
         });
       });

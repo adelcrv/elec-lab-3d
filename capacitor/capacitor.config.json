@@ -1,11 +1,11 @@
 {
   "appId": "com.eleclab3d.webview",
-  "appName": "ElecLab 3D",
+  "appName": "صنعة 2 • الكهرباء 3D",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#181c20",
-    "webContentsDebuggingEnabled": true
+    "backgroundColor": "#0f172a",
+    "webContentsDebuggingEnabled": false
   },
   "plugins": {
     "StatusBar": {

@@ -385,16 +385,16 @@ export const LegrandDX3BreakerSVG = ({
           </g>
 
           <g id="left-panel-markings" transform="skewY(-3.3)">
-            <path d="M 259 505 L 259 573 L 265 578" fill="none" stroke="#d62828" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-            <text x="266" y="517" fill="#c92a2a" fontSize="13.5" fontWeight="700" fontFamily="Arial, sans-serif">DX³</text>
+            <path d="M 259 505 L 259 573 L 265 578" fill="none" stroke="#0f256e" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+            <text x="266" y="517" fill="#0f256e" fontSize="13.5" fontWeight="800" fontFamily="Cairo, Arial, sans-serif">S2·30mA</text>
             <text x="265" y="542" fill="#222629" fontSize="26" fontWeight="600" fontFamily="Arial, sans-serif" letterSpacing="-0.5">C20</text>
             <rect x="266" y="548" width="35" height="12.5" fill="none" stroke="#2b3033" strokeWidth="1.2" />
             <text x="283.5" y="557.8" textAnchor="middle" fill="#2b3033" fontSize="9.5" fontWeight="700" fontFamily="Arial, sans-serif">4500</text>
             <rect x="301" y="548" width="11" height="12.5" fill="none" stroke="#2b3033" strokeWidth="1.2" />
             <text x="306.5" y="557.8" textAnchor="middle" fill="#2b3033" fontSize="9.5" fontWeight="700" fontFamily="Arial, sans-serif">3</text>
             <text x="317" y="558.5" fill="#222629" fontSize="14" fontWeight="700" fontFamily="Arial, sans-serif">6kA</text>
-            <text x="268" y="578" fill="#181b1e" fontSize="16.5" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="-0.4">legrand</text>
-            <line x1="322" y1="573.5" x2="359" y2="573.5" stroke="#d62828" strokeWidth="3.6" strokeLinecap="round" />
+            <text x="268" y="578" fill="#0f256e" fontSize="16" fontWeight="900" fontFamily="Cairo, Arial, sans-serif">صنعة 2</text>
+            <line x1="322" y1="573.5" x2="359" y2="573.5" stroke="#f59e0b" strokeWidth="3.6" strokeLinecap="round" />
           </g>
 
           <g
@@ -503,14 +503,14 @@ export const LegrandDX3BreakerSVG = ({
         <text x="260" y="507" textAnchor="middle" fill="#8d9498" fontSize="22" fontWeight="800">T</text>
       </g>
       <path d="M 46 435 L 46 508 L 54 512" fill="none" stroke="#d62828" strokeWidth="4" strokeLinecap="round" />
-      <text x="56" y="448" fill="#c92a2a" fontSize="16" fontWeight="700">DX³</text>
+      <text x="56" y="448" fill="#0f256e" fontSize="16" fontWeight="800">S2·30mA</text>
       <text x="55" y="476" fill="#222629" fontSize="30" fontWeight="700">C20</text>
       <rect x="56" y="483" width="42" height="14" fill="none" stroke="#222629" strokeWidth="1.4" />
       <text x="77" y="494" textAnchor="middle" fill="#222629" fontSize="11" fontWeight="700">4500</text>
       <rect x="98" y="483" width="14" height="14" fill="none" stroke="#222629" strokeWidth="1.4" />
       <text x="105" y="494" textAnchor="middle" fill="#222629" fontSize="11" fontWeight="700">3</text>
       <text x="118" y="495" fill="#222629" fontSize="16" fontWeight="700">6kA</text>
-      <text x="56" y="514" fill="#181b1e" fontSize="19" fontWeight="900">legrand</text>
+      <text x="56" y="514" fill="#0f256e" fontSize="18" fontWeight="900">صنعة 2</text>
       <line x1="130" y1="509" x2="185" y2="509" stroke="#d62828" strokeWidth="4" strokeLinecap="round" />
       <g onClick={handleSwitchClick} className="cursor-pointer">
         <rect x="56" y="330" width="96" height="78" rx="4" fill="#1e2225" />
@@ -649,8 +649,8 @@ export const LegrandLightSwitchSVG = ({
             <polygon points="122,142 280,132 280,308 122,318" fill="none" stroke="transparent" strokeWidth="2" className="group-hover:stroke-sky-400 transition-colors" />
           </g>
 
-          <text x="202" y="346" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">
-            legrand
+          <text x="202" y="346" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900" fontFamily="Cairo, Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">
+            SANAA 2
           </text>
         </g>
 
@@ -680,7 +680,7 @@ export const LegrandLightSwitchSVG = ({
       <text x="160" y="196" textAnchor="middle" fill="#1e293b" fontSize="15" fontWeight="800" onClick={handleRockerClick} className="cursor-pointer">
         {isSwitchOn ? 'ON · مشتغلة' : 'OFF · منطفئة'}
       </text>
-      <text x="160" y="294" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900">legrand</text>
+      <text x="160" y="294" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900">SANAA 2</text>
     </svg>
   );
 };
@@ -828,8 +828,8 @@ export const LegrandDoubleLightSwitchSVG = ({
             <text x="242" y="245" textAnchor="middle" fill="#64748b" fontSize="10" fontWeight="800">مصباح 2</text>
           </g>
 
-          <text x="202" y="346" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">
-            legrand
+          <text x="202" y="346" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900" fontFamily="Cairo, Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">
+            SANAA 2
           </text>
         </g>
 
@@ -865,7 +865,7 @@ export const LegrandDoubleLightSwitchSVG = ({
         <rect x="168" y={isSwitch2On ? 116 : 246} width="70" height="16" rx="3" fill={isSwitch2On ? '#9333ea' : '#64748b'} />
         <text x="203" y="192" textAnchor="middle" fill="#1e293b" fontSize="12" fontWeight="800">{isSwitch2On ? '2: ON' : '2: OFF'}</text>
       </g>
-      <text x="160" y="294" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900">legrand</text>
+      <text x="160" y="294" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900">SANAA 2</text>
     </svg>
   );
 };
@@ -985,8 +985,8 @@ export const LegrandTwoWaySwitchSVG = ({
             <text x="202" y="282" textAnchor="middle" fill={!isPos1 ? '#d97706' : '#94a3b8'} fontSize="13" fontWeight="900">مسار (2)</text>
           </g>
 
-          <text x="202" y="346" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">
-            legrand
+          <text x="202" y="346" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900" fontFamily="Cairo, Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">
+            SANAA 2
           </text>
         </g>
 
@@ -1017,7 +1017,7 @@ export const LegrandTwoWaySwitchSVG = ({
       <text x="160" y="194" textAnchor="middle" fill="#1e293b" fontSize="14" fontWeight="800" onClick={handleRockerClick} className="cursor-pointer">
         {`${switchTitle} (L → ${position})`}
       </text>
-      <text x="160" y="294" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900">legrand</text>
+      <text x="160" y="294" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900">SANAA 2</text>
     </svg>
   );
 };
@@ -1188,7 +1188,7 @@ export const LegrandBellPushButtonSVG = ({
             </text>
           </g>
 
-          <text x="202" y="346" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">legrand</text>
+          <text x="202" y="346" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900" fontFamily="Cairo, Arial, sans-serif" letterSpacing="0.5" transform="skewY(-3.2)">SANAA 2</text>
         </g>
 
         <g transform="translate(195, 398)">
@@ -1218,7 +1218,7 @@ export const LegrandBellPushButtonSVG = ({
       <text x="160" y="244" textAnchor="middle" fill="#1e293b" fontSize="12" fontWeight="800" onClick={handlePushClick} className="cursor-pointer">
         {isPressed ? 'مضغوط (يرن الجرس)' : 'ضاغط جرس (اضغط)'}
       </text>
-      <text x="160" y="294" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="900">legrand</text>
+      <text x="160" y="294" textAnchor="middle" fill="#64748b" fontSize="13" fontWeight="900">SANAA 2</text>
     </svg>
   );
 };
@@ -1440,14 +1440,14 @@ export const LegrandMinuterieSVG = ({
           <text x="122" y="385" textAnchor="start" fill="#1e293b" fontSize="8" fontWeight="800">230V~ 50/60Hz</text>
           <text x="234" y="385" textAnchor="end" fill="#c92a2a" fontSize="9.2" fontWeight="900">4126 02</text>
           <text x="122" y="397" textAnchor="start" fill="#334155" fontSize="8" fontWeight="800">µ 16A cos φ=1 · 3680W</text>
-          <text x="122" y="413" textAnchor="start" fill="#181b1e" fontSize="13.2" fontWeight="900">legrand</text>
-          <line x1="176" y1="409" x2="236" y2="409" stroke="#d62828" strokeWidth="3" strokeLinecap="round" />
+          <text x="122" y="413" textAnchor="start" fill="#0f256e" fontSize="13" fontWeight="900">SANAA 2</text>
+          <line x1="184" y1="409" x2="236" y2="409" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
         </g>
 
         <g transform="translate(160, 524)">
           <rect x="-118" y="-13" width="236" height="22" rx="11" fill="#1e293b" />
           <text x="0" y="2" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="700">
-            {`Legrand 4126 02 (${scaleLabel} ≈ ${durationSeconds}s محاكاة) · ${wiringType === '4fils' ? '4 أسلاك' : '3 أسلاك'}`}
+            {`صنعة 2 • مؤقتة 16A (${scaleLabel} ≈ ${durationSeconds}s محاكاة) · ${wiringType === '4fils' ? '4 أسلاك' : '3 أسلاك'}`}
           </text>
         </g>
       </svg>
@@ -1487,7 +1487,7 @@ export const LegrandMinuterieSVG = ({
         </text>
       </g>
       <text x="130" y="338" textAnchor="middle" fill="#334155" fontSize="10" fontWeight="800">4126 02 · µ 16A 250V~ · 3680W</text>
-      <text x="130" y="358" textAnchor="middle" fill="#181b1e" fontSize="14.5" fontWeight="900">legrand</text>
+      <text x="130" y="358" textAnchor="middle" fill="#0f256e" fontSize="14.5" fontWeight="900">SANAA 2</text>
     </svg>
   );
 };
@@ -1655,14 +1655,14 @@ export const LegrandTelerupteurSVG = ({
           <text x="124" y="389" textAnchor="start" fill="#1e293b" fontSize="8" fontWeight="800">16A · 250V~</text>
           <text x="234" y="389" textAnchor="end" fill="#c92a2a" fontSize="9.2" fontWeight="900">4124 08</text>
           <text x="124" y="401" textAnchor="start" fill="#334155" fontSize="7.5" fontWeight="800">Telerupteur mecanique</text>
-          <text x="124" y="416" textAnchor="start" fill="#181b1e" fontSize="13" fontWeight="900">legrand</text>
-          <line x1="176" y1="412" x2="236" y2="412" stroke="#d62828" strokeWidth="3" strokeLinecap="round" />
+          <text x="124" y="416" textAnchor="start" fill="#0f256e" fontSize="13" fontWeight="900">SANAA 2</text>
+          <line x1="184" y1="412" x2="236" y2="412" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
         </g>
 
         <g transform="translate(160, 524)">
           <rect x="-118" y="-13" width="236" height="22" rx="11" fill="#1e293b" />
           <text x="0" y="2" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="700">
-            {`Legrand CX³ 4124 08 · ${isLampFed ? 'معشّق (I - المصباح مضاء)' : isLatched ? 'معشّق (دون تغذية)' : 'محرّر (O - منطفئ)'}`}
+            {`صنعة 2 • مرحل نبضي 16A · ${isLampFed ? 'معشّق (I - المصباح مضاء)' : isLatched ? 'معشّق (دون تغذية)' : 'محرّر (O - منطفئ)'}`}
           </text>
         </g>
       </svg>
@@ -1685,7 +1685,7 @@ export const LegrandTelerupteurSVG = ({
       <rect x="36" y="155" width="188" height="215" rx="6" fill="#ebedeb" stroke="#94a3b8" strokeWidth="2" />
       <rect x="48" y="166" width="164" height="36" rx="5" fill={coilEnergized ? '#4c1d95' : '#ffffff'} stroke="#64748b" strokeWidth="1.5" onClick={handleCoilClick} className="cursor-pointer" />
       <text x="130" y="188" textAnchor="middle" fill={coilEnergized ? '#fde047' : '#1e293b'} fontSize="11.5" fontWeight="900">
-        {coilEnergized ? '⚡ نبضة وشيعة A1-A2' : 'CX³ · 4124 08 (نبضي)'}
+        {coilEnergized ? '⚡ نبضة وشيعة A1-A2' : 'صنعة 2 • مرحل نبضي 16A'}
       </text>
       <rect x="64" y="216" width="132" height="30" rx="5" fill={isLatched ? '#dc2626' : '#16a34a'} onClick={handleManualClick} className="cursor-pointer" />
       <text x="130" y="235" textAnchor="middle" fill="#ffffff" fontSize="11.5" fontWeight="900" onClick={handleManualClick} className="cursor-pointer">
@@ -1699,7 +1699,7 @@ export const LegrandTelerupteurSVG = ({
         </text>
       </g>
       <text x="130" y="336" textAnchor="middle" fill="#334155" fontSize="10" fontWeight="800">16A 250V~ · Bobine 230V~</text>
-      <text x="130" y="356" textAnchor="middle" fill="#181b1e" fontSize="14.5" fontWeight="900">legrand</text>
+      <text x="130" y="356" textAnchor="middle" fill="#0f256e" fontSize="14.5" fontWeight="900">SANAA 2</text>
     </svg>
   );
 };
@@ -1778,6 +1778,26 @@ export default function App() {
   const isTelLampLit = isOn && telLatched;
 
   const triggerToast = (msg) => setToast(msg);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('dark', darkMode);
+    const metaTheme = document.getElementById('parallelThemeColorMeta');
+    if (metaTheme) metaTheme.setAttribute('content', darkMode ? '#020617' : '#f1f5f9');
+    return () => {
+      document.documentElement.classList.remove('dark');
+    };
+  }, [darkMode]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (showCodeModal) setShowCodeModal(false);
+      else if (isDrawerOpen) setIsDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCodeModal, isDrawerOpen]);
 
   useEffect(() => {
     if (!isOn) {
@@ -1891,7 +1911,7 @@ export default function App() {
       setTimerRemaining(timerDuration);
       triggerToast(`📂 القسم الحالي: دائرة إنارة بمؤقتة (Minuterie - عدّ تنازلي تلقائي ${timerDuration}s)`);
     } else if (secId === 'telerupteur') {
-      triggerToast('📂 القسم الحالي: التحكم البعدي بالمرحل النبضي الميكانيكي (Télérupteur CX³ 4124 08)');
+      triggerToast('📂 القسم الحالي: التحكم البعدي بالمرحل النبضي الميكانيكي (Télérupteur 16A)');
     }
   };
 
@@ -2033,15 +2053,15 @@ export default function App() {
     link.href = url;
     link.download =
       activeComponent === 'switch'
-        ? `legrand_${activeSection}_switch_${viewMode}.svg`
-        : `legrand_dx3_c20_30mA_${viewMode}.svg`;
+        ? `sanaa2_${activeSection}_switch_${viewMode}.svg`
+        : `sanaa2_rcd_c20_30mA_${viewMode}.svg`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     triggerToast('✅ تم تحميل ملف .SVG النقي بنجاح!');
   };
 
-  const reactUsageSnippet = `// استيراد مكونات Legrand ثنائية الأبعاد (القاطع + البسيطة + المزدوجة + ذهاب وإياب)
+  const reactUsageSnippet = `// استيراد مكونات صنعة 2 ثنائية الأبعاد (القاطع + البسيطة + المزدوجة + ذهاب وإياب)
 import {
   LegrandDX3BreakerSVG,
   LegrandLightSwitchSVG,
@@ -2090,7 +2110,7 @@ export function MyElectricalScreen() {
   return (
     <div
       dir="rtl"
-      className={`${darkMode ? 'dark ' : ''}min-h-screen w-full flex flex-col justify-between transition-colors duration-300 font-sans relative overflow-x-hidden ${
+      className={`${darkMode ? 'dark ' : ''}min-h-[100dvh] w-full flex flex-col justify-between transition-colors duration-300 font-sans relative overflow-x-hidden ${
         darkMode
           ? 'bg-slate-950 text-slate-100'
           : 'bg-gradient-to-br from-slate-100 via-slate-200 to-slate-300 text-slate-900'
@@ -2103,27 +2123,34 @@ export function MyElectricalScreen() {
           onClick={() => setIsDrawerOpen(false)}
         >
           <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="قائمة الدوائر الكهربائية"
             onClick={(e) => e.stopPropagation()}
             className="w-80 max-w-[85vw] h-full bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col justify-between p-4 overflow-y-auto"
           >
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center font-black text-lg shadow">
-                    L
+                  <div className="w-9 h-9 rounded-xl bg-[#0f256e] border border-amber-400/60 text-amber-300 flex items-center justify-center font-black text-sm shadow">
+                    ص2
                   </div>
                   <div>
-                    <div className="font-black text-sm text-red-600 tracking-tight">legrand · الدوائر الكهربائية</div>
+                    <div className="font-black text-sm text-[#0f256e] dark:text-amber-300 tracking-tight">صنعة 2 · الدوائر الكهربائية</div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">اختر قسم الدائرة للمعاينة والتفاعل</div>
                   </div>
                 </div>
-                <button onClick={() => setIsDrawerOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+                <button
+                  onClick={() => setIsDrawerOpen(false)}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300"
+                  aria-label="إغلاق الدرج الجانبي"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               <a
-                href="./index.html"
+                href="./index.html?skipIntro=1"
                 className="mt-3 w-full py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition"
               >
                 <ArrowRight className="w-4 h-4" />
@@ -2169,7 +2196,9 @@ export function MyElectricalScreen() {
                     ? '📌 مخطط دائرة ذهاب وإياب (Va-et-vient):'
                     : activeSection === 'bell'
                     ? '📌 مخطط دائرة الجرس الكهربائي (Sonnerie):'
-                    : '📌 مخطط دائرة الإنارة بمؤقتة (Minuterie):'}
+                    : activeSection === 'timer'
+                    ? '📌 مخطط دائرة الإنارة بمؤقتة (Minuterie):'
+                    : '📌 مخطط دائرة التحكم بالمرحل النبضي (Télérupteur):'}
                 </div>
                 {activeSection === 'simple' ? (
                   <ul className="space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
@@ -2215,8 +2244,8 @@ export function MyElectricalScreen() {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Legrand DX³ C20 30mA</span>
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>CFPA الحمامات - تبسة · صنعة 2</span>
               <span className="font-bold text-emerald-600">2D Vector SVG</span>
             </div>
           </aside>
@@ -2227,8 +2256,8 @@ export function MyElectricalScreen() {
       <header className="w-full max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2.5 z-20">
         <div className="flex items-center gap-2 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md px-3 py-2 rounded-2xl shadow-sm border border-white/50 dark:border-slate-800">
           <a
-            href="./index.html"
-            className="px-2.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition flex items-center gap-1 text-xs font-extrabold"
+            href="./index.html?skipIntro=1"
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white shadow-sm transition flex items-center gap-1.5 text-xs font-extrabold no-underline"
             title="العودة إلى التطبيق الرئيسي 3D"
           >
             <ArrowRight className="w-4 h-4" />
@@ -2237,16 +2266,16 @@ export function MyElectricalScreen() {
 
           <button
             onClick={() => setIsDrawerOpen(true)}
-            className="px-2.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm transition flex items-center gap-1.5"
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0f256e] hover:bg-blue-900 border border-amber-400/50 text-white shadow-sm transition flex items-center gap-1.5"
             title="فتح درج الأقسام الجانبي"
           >
             <Menu className="w-4 h-4" />
             <span className="text-xs font-extrabold">الأقسام</span>
           </button>
 
-          <span
-            className={`w-3 h-3 rounded-full transition-colors shrink-0 ${
-              (activeSection === 'simple'
+          {(() => {
+            const isCircuitActive =
+              activeSection === 'simple'
                 ? isLampLit
                 : activeSection === 'double'
                 ? isDoubleLamp1Lit || isDoubleLamp2Lit
@@ -2256,16 +2285,34 @@ export function MyElectricalScreen() {
                 ? isBellRinging
                 : activeSection === 'timer'
                 ? isTimerLampLit
-                : isTelLampLit)
-                ? 'bg-amber-400 animate-ping'
-                : isOn
-                ? 'bg-red-600'
-                : 'bg-emerald-500'
-            }`}
-          />
+                : isTelLampLit;
+            return (
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${
+                  isCircuitActive
+                    ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40'
+                    : isOn
+                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35'
+                    : 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/35'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    isCircuitActive
+                      ? 'bg-amber-400 animate-ping motion-reduce:animate-none'
+                      : isOn
+                      ? 'bg-emerald-500'
+                      : 'bg-rose-600'
+                  }`}
+                />
+                <span>{isCircuitActive ? 'يعمل' : isOn ? 'مغذّى' : 'مفصول'}</span>
+              </span>
+            );
+          })()}
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-black text-red-600 tracking-tight text-sm sm:text-base">legrand</span>
+              <span className="font-black text-[#0f256e] dark:text-amber-400 tracking-tight text-sm sm:text-base">صنعة 2</span>
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800">
                 {activeSection === 'simple'
                   ? 'قسم 1: دائرة إنارة بسيطة'
@@ -2280,18 +2327,18 @@ export function MyElectricalScreen() {
                   : 'قسم 6: التحكم البعدي (المرحل النبضي)'}
               </span>
             </div>
-            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 hidden sm:block">
+            <p className="text-[10.5px] text-slate-600 dark:text-slate-400 hidden sm:block">
               {activeSection === 'simple'
-                ? 'قاطع تفاضلي DX³ C20 + قاطعة إنارة بسيطة 10AX + مصباح'
+                ? 'قاطع تفاضلي C20 30mA + قاطعة إنارة بسيطة 10AX + مصباح'
                 : activeSection === 'double'
-                ? 'قاطع تفاضلي DX³ C20 + قاطعة إنارة مزدوجة 10AX + مصباحين'
+                ? 'قاطع تفاضلي C20 30mA + قاطعة إنارة مزدوجة 10AX + مصباحين'
                 : activeSection === 'two_way'
-                ? 'قاطع تفاضلي DX³ C20 + قاطعتا ذهاب وإياب (Va-et-vient) + مصباح'
+                ? 'قاطع تفاضلي C20 30mA + قاطعتا ذهاب وإياب (Va-et-vient) + مصباح'
                 : activeSection === 'bell'
-                ? 'قاطع تفاضلي DX³ C20 + زر ضاغط جرس (Bouton Poussoir) + جرس رنان'
+                ? 'قاطع تفاضلي C20 30mA + زر ضاغط جرس (Bouton Poussoir) + جرس رنان'
                 : activeSection === 'timer'
-                ? 'قاطع تفاضلي DX³ C20 + مؤقتة إنارة (Minuterie 16A) + ضاغط + مصباح'
-                : 'قاطع تفاضلي DX³ C20 + مرحل نبضي CX³ 4124 08 + ضاغطان على التوازي + مصباح'}
+                ? 'قاطع تفاضلي C20 30mA + مؤقتة إنارة (Minuterie 16A) + ضاغط + مصباح'
+                : 'قاطع تفاضلي C20 30mA + مرحل نبضي 16A (Télérupteur) + ضاغطان على التوازي + مصباح'}
             </p>
           </div>
         </div>
@@ -2299,7 +2346,7 @@ export function MyElectricalScreen() {
         <div className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md p-1.5 rounded-2xl shadow-sm border border-white/50 dark:border-slate-800 flex-wrap">
           <button
             onClick={() => setViewMode(viewMode === 'perspective' ? 'front' : 'perspective')}
-            className="px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 transition"
+            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 transition"
           >
             <Layers className="w-3.5 h-3.5" />
             <span>{viewMode === 'perspective' ? 'منظور 2.5D SVG' : 'مسقط 2D مسطح'}</span>
@@ -2307,22 +2354,23 @@ export function MyElectricalScreen() {
 
           <button
             onClick={() => setDarkMode(!darkMode)}
-            className="p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 transition"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 transition"
             title="تبديل الوضع الليلي"
+            aria-label="تبديل الوضع الليلي"
           >
             {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
           </button>
 
           <a
-            href={`./index.html?tp=${SECTION_TO_TP[activeSection] || 1}`}
-            className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-sm transition no-underline"
+            href={`./index.html?skipIntro=1&tp=${SECTION_TO_TP[activeSection] || 1}`}
+            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white flex items-center gap-1.5 shadow-sm transition no-underline"
           >
             <span>🛠️ طبّق في الورشة 3D</span>
           </a>
 
           <a
-            href={`./index.html?tp=${SECTION_TO_TP[activeSection] || 1}&sol=1`}
-            className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1 transition no-underline"
+            href={`./index.html?skipIntro=1&tp=${SECTION_TO_TP[activeSection] || 1}&sol=1`}
+            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold bg-sky-700 hover:bg-sky-800 text-white flex items-center gap-1.5 transition no-underline"
           >
             <span>🔬 معاينة 3D</span>
           </a>
@@ -2334,8 +2382,8 @@ export function MyElectricalScreen() {
         <div
           className={`relative flex flex-col items-center justify-between transition-all duration-500 ${
             mobileSimulator
-              ? 'w-[375px] sm:w-[420px] h-[675px] max-h-[79vh] rounded-[44px] border-[10px] border-slate-900 shadow-2xl bg-gradient-to-b from-slate-50 via-slate-100 to-slate-200 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 p-3.5 overflow-hidden'
-              : 'w-full max-w-4xl h-[56vh] min-h-[360px] max-h-[615px] p-2 sm:p-4'
+              ? 'w-[375px] sm:w-[420px] h-[675px] max-h-[79dvh] rounded-[44px] border-[10px] border-slate-900 shadow-2xl bg-gradient-to-b from-slate-50 via-slate-100 to-slate-200 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 p-3.5 overflow-hidden'
+              : 'w-full max-w-4xl h-[56dvh] min-h-[360px] max-h-[615px] p-2 sm:p-4'
           }`}
         >
           {mobileSimulator && (
@@ -2407,17 +2455,17 @@ export function MyElectricalScreen() {
                 ? '🔔 ضاغط الجرس'
                 : activeSection === 'timer'
                 ? '⏱️ المؤقتة Minuterie'
-                : '🧲 المرحل CX³'}
+                : '🧲 المرحل النبضي'}
             </button>
             <button
               onClick={() => setActiveComponent('breaker')}
-              className={`py-1.5 px-2 rounded-lg transition ${
+              className={`py-2 px-2 min-h-[44px] rounded-lg transition ${
                 activeComponent === 'breaker'
-                  ? 'bg-white dark:bg-slate-950 text-red-600 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-950 text-[#0f256e] dark:text-amber-300 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              🛡️ قاطع DX³ فقط
+              🛡️ القاطع التفاضلي
             </button>
           </div>
 
@@ -2846,7 +2894,7 @@ export function MyElectricalScreen() {
                     </svg>
                   )}
                   <svg x="48" y="42" width="168" height="205" viewBox="0 0 180 220">
-                    <SimpleLampSVG isLit={isTelLampLit} label={isTelLampLit ? 'CX³ معشّق I' : '16A max'} returnLabel="2" returnColor="#ea580c" onClick={() => handleTriggerTelPush(1)} />
+                    <SimpleLampSVG isLit={isTelLampLit} label={isTelLampLit ? 'معشّق I' : '16A max'} returnLabel="2" returnColor="#ea580c" onClick={() => handleTriggerTelPush(1)} />
                   </svg>
                   {viewMode === 'perspective' ? (
                     <>
@@ -3026,7 +3074,7 @@ export function MyElectricalScreen() {
                   </span>
                 ) : (
                   <span className={`px-2 py-0.5 rounded-md font-extrabold text-[10px] ${telLatched ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                    المرحل CX³: {telLatched ? 'I معشّق' : 'O مفصول'}
+                    المرحل النبضي: {telLatched ? 'I معشّق' : 'O مفصول'}
                   </span>
                 )}
               </div>
@@ -3037,7 +3085,7 @@ export function MyElectricalScreen() {
               ) : activeSection === 'two_way' ? (
                 <span className={`text-[10.5px] font-extrabold flex items-center gap-1 ${isVaLampLit ? 'text-amber-600' : 'text-slate-400'}`}><Lightbulb className="w-3.5 h-3.5" />{isVaLampLit ? 'المصباح مضاء' : 'المصباح منطفئ'}</span>
               ) : activeSection === 'bell' ? (
-                <span className={`text-[10.5px] font-extrabold flex items-center gap-1 ${isBellRinging ? 'text-amber-600 animate-bounce' : 'text-slate-400'}`}><Bell className="w-3.5 h-3.5" />{isBellRinging ? 'الجرس يرن 🔔' : 'الجرس صامت'}</span>
+                <span className={`text-[10.5px] font-extrabold flex items-center gap-1 ${isBellRinging ? 'text-amber-600 animate-bounce motion-reduce:animate-none' : 'text-slate-400'}`}><Bell className="w-3.5 h-3.5" />{isBellRinging ? 'الجرس يرن 🔔' : 'الجرس صامت'}</span>
               ) : activeSection === 'timer' ? (
                 <span className={`text-[10.5px] font-extrabold flex items-center gap-1 ${isTimerLampLit ? 'text-amber-600' : 'text-slate-400'}`}><Timer className="w-3.5 h-3.5" />{isTimerLampLit ? (timerMode === 'perm_on' ? 'مضاء باستمرار' : `مضاء (${timerRemaining}s)`) : 'المصباح منطفئ'}</span>
               ) : (
@@ -3051,35 +3099,35 @@ export function MyElectricalScreen() {
       <footer className="w-full max-w-5xl mx-auto px-2 sm:px-4 pb-3 pt-1 z-20 flex flex-col items-center gap-2">
         <div className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-2 rounded-2xl shadow-lg border border-white/60 dark:border-slate-800 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
           {activeSection === 'simple' ? (
-            <button onClick={handleToggleWallSwitch} className={`px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${wallSwitchOn ? 'bg-amber-500 hover:bg-amber-600' : 'bg-slate-600 hover:bg-slate-700'}`}>
+            <button onClick={handleToggleWallSwitch} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${wallSwitchOn ? 'bg-amber-600 hover:bg-amber-700' : 'bg-slate-600 hover:bg-slate-700'}`}>
               <Lightbulb className="w-3.5 h-3.5" />
               <span>{wallSwitchOn ? 'قاطعة الإنارة: ON (اضغط للإطفاء)' : 'قاطعة الإنارة: OFF (اضغط للتشغيل)'}</span>
             </button>
           ) : activeSection === 'double' ? (
             <>
-              <button onClick={handleToggleDoubleSw1} className={`px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${doubleSw1On ? 'bg-orange-600 hover:bg-orange-700' : 'bg-slate-600 hover:bg-slate-700'}`}>
+              <button onClick={handleToggleDoubleSw1} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${doubleSw1On ? 'bg-orange-600 hover:bg-orange-700' : 'bg-slate-600 hover:bg-slate-700'}`}>
                 <Lightbulb className="w-3.5 h-3.5" />
                 <span>مفتاح 1 (مصباح 1): {doubleSw1On ? 'ON' : 'OFF'}</span>
               </button>
-              <button onClick={handleToggleDoubleSw2} className={`px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${doubleSw2On ? 'bg-purple-600 hover:bg-purple-700' : 'bg-slate-600 hover:bg-slate-700'}`}>
+              <button onClick={handleToggleDoubleSw2} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${doubleSw2On ? 'bg-purple-600 hover:bg-purple-700' : 'bg-slate-600 hover:bg-slate-700'}`}>
                 <Lightbulb className="w-3.5 h-3.5" />
                 <span>مفتاح 2 (مصباح 2): {doubleSw2On ? 'ON' : 'OFF'}</span>
               </button>
             </>
           ) : activeSection === 'two_way' ? (
             <>
-              <button onClick={handleToggleVaSwitch1} className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={handleToggleVaSwitch1} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 flex items-center gap-1.5 shadow transition active:scale-95">
                 <Lightbulb className="w-3.5 h-3.5" />
                 <span>قاطعة 1 (المدخل): مسار {vaSwitch1Pos}</span>
               </button>
-              <button onClick={handleToggleVaSwitch2} className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={handleToggleVaSwitch2} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 flex items-center gap-1.5 shadow transition active:scale-95">
                 <Lightbulb className="w-3.5 h-3.5" />
                 <span>قاطعة 2 (المخرج): مسار {vaSwitch2Pos}</span>
               </button>
             </>
           ) : activeSection === 'bell' ? (
             <>
-              <button onClick={handleTriggerBellPush} className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={handleTriggerBellPush} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 flex items-center gap-1.5 shadow transition active:scale-95">
                 <Bell className="w-3.5 h-3.5" />
                 <span>اضغط زر الجرس (Ding-Dong 🔔)</span>
               </button>
@@ -3090,14 +3138,14 @@ export function MyElectricalScreen() {
                   if (nextHold && isOn) playDoorbellSound();
                   triggerToast(nextHold ? '🔔 تم تثبيت ضغطة الجرس لمعاينة سريان التيار المستمر في الدائرة' : '🔕 تم تحرير ضاغط الجرس (عودة بالزنبرك)');
                 }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${bellHoldMode ? 'bg-orange-600 text-white shadow' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}
+                className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${bellHoldMode ? 'bg-orange-600 text-white shadow' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}
               >
                 <span>{bellHoldMode ? 'تحرير الضاغط' : 'تثبيت الضغط'}</span>
               </button>
             </>
           ) : activeSection === 'timer' ? (
             <>
-              <button onClick={handleTriggerTimerPush} className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={handleTriggerTimerPush} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 flex items-center gap-1.5 shadow transition active:scale-95">
                 <Timer className="w-3.5 h-3.5" />
                 <span>{timerRemaining > 0 ? `إعادة نبضة الضاغط B (${timerRemaining}s ⏱️)` : `اضغط الضاغط B (${timerDuration}s)`}</span>
               </button>
@@ -3108,49 +3156,49 @@ export function MyElectricalScreen() {
                   setTimerWiringType(nextW);
                   triggerToast(nextW === '4fils' ? '🔌 تم التبديل إلى مخطط 4 أسلاك (4 fils): الضاغط يتغذى بالطور الحار (L)' : '🔌 تم التبديل إلى مخطط 3 أسلاك (3 fils): الضاغط يتغذى بالمحايد الأزرق (N)');
                 }}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white flex items-center gap-1.5 shadow transition active:scale-95"
+                className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white flex items-center gap-1.5 shadow transition active:scale-95"
               >
                 <span>مخطط: {timerWiringType === '4fils' ? '4 أسلاك (4 fils)' : '3 أسلاك (3 fils)'}</span>
               </button>
-              <button onClick={handleCycleTimerDuration} className="px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={handleCycleTimerDuration} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold bg-sky-700 hover:bg-sky-800 text-white flex items-center gap-1.5 shadow transition active:scale-95">
                 <span>التدريج: {timerDuration === 5 ? '0,5 min (5s)' : timerDuration === 10 ? '5 min (10s)' : '10 min (15s)'}</span>
               </button>
-              <button onClick={handleToggleTimerMode} className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${timerMode === 'perm_on' ? 'bg-orange-600 text-white shadow' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
+              <button onClick={handleToggleTimerMode} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${timerMode === 'perm_on' ? 'bg-orange-600 text-white shadow' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
                 <span>{timerMode === 'perm_on' ? 'MAN 💡 (دائم)' : 'AUTO ⏱️ (مؤقت)'}</span>
               </button>
             </>
           ) : (
             <>
-              <button onClick={() => handleTriggerTelPush(1)} className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={() => handleTriggerTelPush(1)} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 flex items-center gap-1.5 shadow transition active:scale-95">
                 <Zap className="w-3.5 h-3.5" />
                 <span>نبضة ضاغط 1 (المدخل)</span>
               </button>
-              <button onClick={() => handleTriggerTelPush(2)} className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 flex items-center gap-1.5 shadow transition active:scale-95">
+              <button onClick={() => handleTriggerTelPush(2)} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 flex items-center gap-1.5 shadow transition active:scale-95">
                 <Zap className="w-3.5 h-3.5" />
                 <span>نبضة ضاغط 2 (الممر)</span>
               </button>
-              <button onClick={handleToggleTelManual} className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition active:scale-95 ${telLatched ? 'bg-orange-600 text-white' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
+              <button onClick={handleToggleTelManual} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition active:scale-95 ${telLatched ? 'bg-orange-600 text-white' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
                 <span>{telLatched ? 'الذراع اليدوي: I ON' : 'الذراع اليدوي: O OFF'}</span>
               </button>
             </>
           )}
 
-          <button onClick={handleToggleSwitch} className={`px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${isOn ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
+          <button onClick={handleToggleSwitch} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow transition active:scale-95 ${isOn ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-700 hover:bg-emerald-800'}`}>
             <Zap className="w-3.5 h-3.5" />
             <span>{isOn ? 'القاطع: I ON' : 'القاطع: O OFF'}</span>
           </button>
 
-          <button onClick={handlePressTest} className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white flex items-center gap-1.5 transition active:scale-95">
+          <button onClick={handlePressTest} className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white flex items-center gap-1.5 transition active:scale-95">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
             <span>اختبار زر T (30mA)</span>
           </button>
 
-          <button onClick={handleToggleScrews} className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${screwsTightened ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
+          <button onClick={handleToggleScrews} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${screwsTightened ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
             <Wrench className="w-3.5 h-3.5" />
             <span>{screwsTightened ? 'فك البراغي' : 'شد البراغي'}</span>
           </button>
 
-          <button onClick={() => setShowWires(!showWires)} className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${showWires ? 'bg-sky-600 text-white' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
+          <button onClick={() => setShowWires(!showWires)} className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${showWires ? 'bg-sky-700 text-white' : 'bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70'}`}>
             <Cable className="w-3.5 h-3.5" />
             <span>الأسلاك</span>
           </button>
@@ -3174,8 +3222,9 @@ export function MyElectricalScreen() {
               setShowWires(true);
               triggerToast('🔄 تمت استعادة الوضع الافتراضي للدارة');
             }}
-            className="p-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70 transition"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70 transition"
             title="إعادة ضبط"
+            aria-label="إعادة ضبط الدارة"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -3183,19 +3232,31 @@ export function MyElectricalScreen() {
       </footer>
 
       {showCodeModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تضمين مكون القاطع 2D SVG"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCodeModal(false);
+          }}
+        >
           <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="font-extrabold text-base sm:text-lg">تضمين مكون القاطع 2D SVG في تطبيق React / الجوال</h3>
                 <p className="text-xs text-slate-500">المكون مرسوم بالكامل بأكواد SVG قياسية ولا يحتاج إلى أي مكتبات ثلاثية الأبعاد أو صور خارجية</p>
               </div>
-              <button onClick={() => setShowCodeModal(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">✕</button>
+              <button
+                onClick={() => setShowCodeModal(false)}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300"
+                aria-label="إغلاق النافذة"
+              >✕</button>
             </div>
-            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+            <div className="p-5 space-y-4 max-h-[75dvh] overflow-y-auto">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600 dark:text-slate-400">مثال استدعاء المكون والتحكم بحالته (Props):</span>
-                <button onClick={() => copySnippet(reactUsageSnippet, 'usage')} className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-bold flex items-center gap-1.5">
+                <button onClick={() => copySnippet(reactUsageSnippet, 'usage')} className="min-h-[44px] px-3 py-1 rounded-lg bg-[#0f256e] text-white text-xs font-bold flex items-center gap-1.5">
                   {copiedTab === 'usage' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedTab === 'usage' ? 'تم النسخ!' : 'نسخ الكود'}</span>
                 </button>

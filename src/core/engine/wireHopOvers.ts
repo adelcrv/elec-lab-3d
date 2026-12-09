@@ -209,7 +209,7 @@ export function injectSemicircularHopOvers<T extends HopWireEntry>(
         const availAfter = nextGrp
           ? (nextGrp.sStartCenter - grp.sEndCenter - 1.0) * 0.5
           : (len - grp.sEndCenter) - 1.0;
-        const r = Math.max(2.4, Math.min(desiredRadiusMm, availBefore, availAfter));
+        const r = Math.min(desiredRadiusMm, availBefore, availAfter);
         if (r < 2.2) continue;
 
         const isSpan = grp.sEndCenter - grp.sStartCenter > 0.5;

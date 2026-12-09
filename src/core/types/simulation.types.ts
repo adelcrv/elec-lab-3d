@@ -172,6 +172,8 @@ export interface McbBreaker {
 
   /** فرع الطور الخاضع للحماية الحرارية والمغناطيسية */
   phaseBranchId: string;
+  /** أفرع الطور الإضافية للقاطع ثلاثي أو رباعي الأقطاب (3P / 4P MCB) */
+  extraPhaseBranchIds?: string[];
   /** فرع المحايد (يُفتح ميكانيكياً بالتزامن مع الطور عند الفصل) */
   neutralBranchId?: string;
 

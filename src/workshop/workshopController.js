@@ -12,6 +12,8 @@ import {
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
 import { BOARD_LAYOUT, computeZoneFocusBox } from './boardLayout.js';
+import { createMultifilarExportModal } from './multifilarExportModal.js';
+import { getActiveStandard } from '../standards/electricalStandards.js';
 import { t as i18n } from '../i18n/translations.js';
 import {
   playBlocked,
@@ -19,7 +21,8 @@ import {
   playDoorbellChime,
   playFaultTrip,
   playRatchetTick,
-  playSnapClip
+  playSnapClip,
+  setMainsHum
 } from '../ui/haptics.js';
 
 const CATEGORY_TABS = [
@@ -71,6 +74,7 @@ export function createWorkshopController({
   let showIndustrial = false;
   let activeTpId = null;
   let tpShowingSolution = false;
+  let enclosureMode = 'domestic';
   let prevBellRinging = {};
   let coverOpen = true;
   let prevTripped = false;
@@ -82,6 +86,11 @@ export function createWorkshopController({
   let resetConfirmTimer = null;
   let obStep = 0;
   let lastAlertKey = '';
+  let userLockOverride = null;
+  let wsMeterMode = false;
+  let wsMeterTermIdA = null;
+  let wsMeterTermIdB = null;
+  let wsDockCollapsed = false;
   let wsCamAnimActive = false;
   const wsCamTarget = new THREE.Vector3();
   const wsCamPos = new THREE.Vector3();
@@ -123,6 +132,8 @@ export function createWorkshopController({
   const wsToolsRow = document.getElementById('wsToolsRow');
   const wsBoardBtn = document.getElementById('wsBoardBtn');
   const wsCoverBtn = document.getElementById('wsCoverBtn');
+  const wsExportBtn = document.getElementById('wsExportBtn');
+  const wsTpExportBtn = document.getElementById('wsTpExportBtn');
   const wsFinishBtn = document.getElementById('wsFinishBtn');
   const wsResetBtn = document.getElementById('wsResetBtn');
   const wsFlipBtn = document.getElementById('wsFlipBtn');
@@ -140,7 +151,18 @@ export function createWorkshopController({
   const wsTpVerifyBtn = document.getElementById('wsTpVerifyBtn');
   const wsTpSolutionBtn = document.getElementById('wsTpSolutionBtn');
   const wsTpParallelLink = document.getElementById('wsTpParallelLink');
+  const wsTpCollapseBtn = document.getElementById('wsTpCollapseBtn');
   const wsTpExitBtn = document.getElementById('wsTpExitBtn');
+  const wsIndBar = document.getElementById('wsIndBar');
+  const wsUndoBtn = document.getElementById('wsUndoBtn');
+  const wsRedoBtn = document.getElementById('wsRedoBtn');
+  const wsMeterBtn = document.getElementById('wsMeterBtn');
+  const wsDockCollapseBtn = document.getElementById('wsDockCollapseBtn');
+  const meterCardEl = document.getElementById('meterCard');
+  const meterLcdEl = document.getElementById('meterLcd');
+  const meterPairLabelEl = document.getElementById('meterPairLabel');
+  const meterHintEl = document.getElementById('meterHint');
+  let tpBannerCollapsed = typeof window !== 'undefined' && window.innerWidth <= 560;
 
   const lampStatusEl = document.getElementById('lampStatus');
   const mnaReadoutEl = document.getElementById('mnaReadout');
@@ -161,7 +183,9 @@ export function createWorkshopController({
 
   function openOnboarding(force = false) {
     if (!wsObModal) return;
-    if (!force && localStorage.getItem('eleclab_ws_onboarded_v1') === '1') return;
+    let seen = false;
+    try { seen = localStorage.getItem('eleclab_ws_onboarded_v1') === '1'; } catch (_) {}
+    if (!force && seen) return;
     obStep = 0;
     renderOnboardingModal();
     wsObModal.style.display = 'flex';
@@ -210,6 +234,41 @@ export function createWorkshopController({
     controls.enableRotate = !boardLocked;
   }
 
+  function syncTpBannerCollapseUI() {
+    if (!wsTpBanner) return;
+    wsTpBanner.dataset.collapsed = tpBannerCollapsed ? '1' : '0';
+    if (wsTpCollapseBtn) {
+      wsTpCollapseBtn.setAttribute('aria-expanded', tpBannerCollapsed ? 'false' : 'true');
+      wsTpCollapseBtn.textContent = tpBannerCollapsed ? '▸' : '▾';
+    }
+  }
+
+  function syncDockCollapseUI() {
+    if (wsDockEl) wsDockEl.dataset.collapsed = wsDockCollapsed ? '1' : '0';
+    if (wsDockCollapseBtn) {
+      wsDockCollapseBtn.setAttribute('aria-expanded', wsDockCollapsed ? 'false' : 'true');
+      wsDockCollapseBtn.textContent = i18n(wsDockCollapsed ? 'ws.expand' : 'ws.collapse');
+    }
+  }
+
+  function setDockCollapsed(collapsed, { syncBanner = true } = {}) {
+    wsDockCollapsed = Boolean(collapsed);
+    syncDockCollapseUI();
+    if (syncBanner && !wsDockCollapsed && typeof window !== 'undefined' && (window.innerWidth <= 560 || window.innerHeight <= 740)) {
+      tpBannerCollapsed = true;
+      syncTpBannerCollapseUI();
+    }
+  }
+
+  wsTpCollapseBtn?.addEventListener('click', () => {
+    tpBannerCollapsed = !tpBannerCollapsed;
+    syncTpBannerCollapseUI();
+    if (!tpBannerCollapsed && typeof window !== 'undefined' && (window.innerWidth <= 560 || window.innerHeight <= 740)) {
+      setDockCollapsed(true, { syncBanner: false });
+    }
+    renderLiveGuide();
+  });
+
   function renderTpBanner() {
     if (!wsTpBanner) return;
     const preset = activeTpId ? getTpPreset(activeTpId) : null;
@@ -218,6 +277,7 @@ export function createWorkshopController({
       return;
     }
     wsTpBanner.style.display = 'flex';
+    syncTpBannerCollapseUI();
     if (wsTpTitle) wsTpTitle.textContent = `🎯 ${preset.code} — ${preset.titleAr}`;
     if (wsTpGoal) wsTpGoal.textContent = tpShowingSolution ? `👁️ الحل النموذجي معروض: ${preset.testHintAr}` : preset.goalAr;
     if (wsTpSolutionBtn) {
@@ -225,7 +285,8 @@ export function createWorkshopController({
       wsTpSolutionBtn.classList.toggle('active', tpShowingSolution);
     }
     if (wsTpParallelLink) {
-      wsTpParallelLink.href = `./parallel.html?tp=${preset.id}`;
+      wsTpParallelLink.style.display = preset.parallelId ? 'inline-flex' : 'none';
+      if (preset.parallelId) wsTpParallelLink.href = `./parallel.html?tp=${preset.id}`;
     }
   }
 
@@ -236,10 +297,117 @@ export function createWorkshopController({
     wsFlipBtn.textContent = isRear ? '🔄 أمام اللوحة' : '🔄 خلف اللوحة';
   }
 
+  function syncHistoryButtons() {
+    if (wsUndoBtn) wsUndoBtn.disabled = !engine.canUndo();
+    if (wsRedoBtn) wsRedoBtn.disabled = !engine.canRedo();
+  }
+
+  function renderWorkshopMeterCard() {
+    if (!isActive || !wsMeterMode || !meterCardEl) return;
+    const tA = wsMeterTermIdA ? engine.getTerminalById(wsMeterTermIdA) : null;
+    const tB = wsMeterTermIdB ? engine.getTerminalById(wsMeterTermIdB) : null;
+    if (!tA) {
+      wsMeterTermIdA = null;
+      wsMeterTermIdB = null;
+      if (meterPairLabelEl) meterPairLabelEl.textContent = 'الملتيمتر الرقمي — المس أي مربط على اللوحة';
+      if (meterLcdEl) meterLcdEl.textContent = '--- V AC';
+      if (meterHintEl) meterHintEl.textContent = 'اختر نقطة أولى ثم ثانية لقياس فرق الجهد (230V / 400V)';
+      return;
+    }
+    const vRms = engine.getTerminalVoltageDiffRms(tA.id, tB?.id || null);
+    if (tB) {
+      if (meterPairLabelEl) meterPairLabelEl.textContent = `${tA.label} ↔ ${tB.label}`;
+      if (meterLcdEl) meterLcdEl.textContent = `${vRms.toFixed(1)} V AC`;
+      if (meterHintEl) {
+        meterHintEl.textContent = vRms >= 350
+          ? '⚡ جهد خط ثلاثي الطور (400V~)'
+          : vRms >= 50
+            ? '⚠ جهد فعّال حاضر (تحت التوتر)'
+            : '✓ لا يوجد فرق جهد خطر';
+      }
+    } else {
+      if (meterPairLabelEl) meterPairLabelEl.textContent = `${tA.label} نسبة إلى الأرضي N`;
+      if (meterLcdEl) meterLcdEl.textContent = `${vRms.toFixed(1)} V AC`;
+      if (meterHintEl) meterHintEl.textContent = 'المس مربطاً ثانياً لقياس الفرق بينهما أو أعد النقر للتصفير';
+    }
+  }
+
+  function setMeterMode(next) {
+    wsMeterMode = Boolean(next);
+    if (!wsMeterMode) {
+      wsMeterTermIdA = null;
+      wsMeterTermIdB = null;
+    }
+    if (wsMeterBtn) {
+      wsMeterBtn.classList.toggle('active', wsMeterMode);
+      wsMeterBtn.setAttribute('aria-pressed', wsMeterMode ? 'true' : 'false');
+    }
+    const drawerMeter = document.getElementById('meterBtn');
+    if (drawerMeter && isActive) drawerMeter.classList.toggle('active', wsMeterMode);
+    if (meterCardEl && isActive) {
+      meterCardEl.classList.toggle('visible', wsMeterMode);
+      if (wsMeterMode) renderWorkshopMeterCard();
+    }
+    if (isActive) {
+      rebuildVisuals();
+      renderLiveGuide();
+    }
+    return wsMeterMode;
+  }
+
+  function performUndo() {
+    if (!engine.undo()) return false;
+    selectedCompId = null;
+    movingCompId = null;
+    selectedTerminalId = null;
+    wireDraftVias = [];
+    wireHoverTarget = null;
+    selectedWireId = null;
+    rebuildVisuals();
+    renderSelectedCompBar();
+    renderWireBar();
+    renderCatalogBar();
+    syncHistoryButtons();
+    playSnapClip();
+    showToast('↩ تم التراجع عن آخر خطوة');
+    return true;
+  }
+
+  function performRedo() {
+    if (!engine.redo()) return false;
+    selectedCompId = null;
+    movingCompId = null;
+    selectedTerminalId = null;
+    wireDraftVias = [];
+    wireHoverTarget = null;
+    selectedWireId = null;
+    rebuildVisuals();
+    renderSelectedCompBar();
+    renderWireBar();
+    renderCatalogBar();
+    syncHistoryButtons();
+    playSnapClip();
+    showToast('↪ تم استرجاع الخطوة');
+    return true;
+  }
+
+  wsUndoBtn?.addEventListener('click', performUndo);
+  wsRedoBtn?.addEventListener('click', performRedo);
+  wsMeterBtn?.addEventListener('click', () => {
+    setMeterMode(!wsMeterMode);
+    playSnapClip();
+  });
+  wsDockCollapseBtn?.addEventListener('click', () => {
+    setDockCollapsed(!wsDockCollapsed);
+    renderLiveGuide();
+    playSnapClip();
+  });
+
   function renderLiveGuide() {
     if (!wsLiveGuideEl) return;
-    wsLiveGuideEl.style.display = isActive ? 'block' : 'none';
-    if (!isActive) return;
+    const hideForMobileTp = Boolean(activeTpId && !tpBannerCollapsed && typeof window !== 'undefined' && window.innerWidth <= 760);
+    wsLiveGuideEl.style.display = isActive && !hideForMobileTp ? 'block' : 'none';
+    if (!isActive || hideForMobileTp) return;
     const selTerm = selectedTerminalId ? engine.getTerminalById(selectedTerminalId) : null;
     const selWire = selectedWireId ? engine.getWires().find((w) => w.id === selectedWireId) : null;
     if (movingCompId) {
@@ -302,7 +470,7 @@ export function createWorkshopController({
     const focusBox = computeZoneFocusBox(
       view,
       engine?.getComponents?.() ?? [],
-      getComponentWorldPos,
+      (c, all) => getComponentWorldPos(c, all, engine?.getEnclosureMode?.() ?? null),
       getDeviceSpec,
       isMobileLand,
       BOARD_LAYOUT
@@ -385,7 +553,7 @@ export function createWorkshopController({
       toolMode === 'place' ? placingKind : null,
       selectedTerminalId,
       selectedWireId,
-      toolMode === 'wire' || toolMode === 'screwdriver',
+      toolMode === 'wire' || toolMode === 'screwdriver' || wsMeterMode,
       movingCompId,
       tel?.complianceFindings ?? tel?.violations ?? [],
       selectedJBoxGrommets
@@ -395,6 +563,7 @@ export function createWorkshopController({
     markRenderDirty(500);
     renderLiveGuide();
     syncTelemetryUI(tel);
+    syncHistoryButtons();
   }
 
   function isViewingRear() {
@@ -457,15 +626,32 @@ export function createWorkshopController({
       lampStatusEl.className = t.isTripped ? 'unlit' : t.isPowered ? 'lit' : 'unlit';
       const anyMotor = Object.values(t.motorRunning).some(Boolean);
       const anyLamp = Object.values(t.lampLitRatio).some((r) => r > 0.1);
+      const activePreset = activeTpId ? getTpPreset(activeTpId) : null;
+      const readyFallback = activePreset
+        ? `${activePreset.code} • \u2066${t.supplyMode === 'three_400v' ? '400V 3~' : '230V 1~'}\u2069`
+        : i18n(t.supplyMode === 'three_400v' ? 'status.ready_3p' : 'status.ready_1p');
       lampStatusEl.textContent = t.isTripped
         ? i18n('status.trip')
         : anyMotor
           ? i18n('status.motor_running')
           : anyLamp
             ? i18n('status.lit')
-            : i18n(t.supplyMode === 'three_400v' ? 'status.ready_3p' : 'status.ready_1p');
+            : readyFallback;
     }
     if (mnaReadoutEl) {
+      const isInd = enclosureMode === 'industrial';
+      if (wsIndBar) {
+        wsIndBar.style.display = isActive && isInd ? 'flex' : 'none';
+        if (isInd) {
+          wsIndBar.querySelectorAll('[data-ind-tp]').forEach((btn) => {
+            const val = btn.dataset.indTp;
+            const active = val === 'free' ? !activeTpId : Number(val) === Number(activeTpId);
+            btn.classList.toggle('active', active);
+          });
+        }
+      }
+      syncCoverBtnUI();
+      if (wsMeterMode) renderWorkshopMeterCard();
       const hasMajorViolation = t.violations.some((item) => item.severity !== 'suggestion');
       mnaReadoutEl.className = t.isTripped ? 'danger' : hasMajorViolation ? 'warn' : '';
       mnaReadoutEl.textContent = `\u2066${t.totalVoltageV.toFixed(0)}V • ${t.totalCurrentA.toFixed(2)}A\u2069 • القواطع: ${t.dinDeviceCount}/${MAX_DIN_CIRCUIT_DEVICES} • أسلاك: ${t.wireCount}`;
@@ -610,6 +796,7 @@ export function createWorkshopController({
       const tFrom = engine.getTerminalById(selectedTerminalId);
       const fromGrommetKey = tFrom ? selectedJBoxGrommets[tFrom.componentId] ?? null : null;
       const toGrommetKey = selectedJBoxGrommets[term.componentId] ?? null;
+      engine.recordCheckpoint();
       const created = engine.addWire(selectedTerminalId, clickedId, wireColor, wireDiameter, wireRole, {
         customVias: wireDraftVias,
         fromGrommetKey,
@@ -766,33 +953,39 @@ export function createWorkshopController({
         });
       } else if (selWire) {
         mkRouteBtn('◄ ممر', 'ws-mini-chip', () => {
+          engine.recordCheckpoint();
           engine.updateWire(selWire.id, { laneOffsetMm: selWire.laneOffsetMm - 4 });
           rebuildVisuals();
           playRatchetTick(0.5);
         });
         mkRouteBtn('ممر ►', 'ws-mini-chip', () => {
+          engine.recordCheckpoint();
           engine.updateWire(selWire.id, { laneOffsetMm: selWire.laneOffsetMm + 4 });
           rebuildVisuals();
           playRatchetTick(0.5);
         });
         mkRouteBtn('عكس الانحناء', 'ws-mini-chip' + (selWire.bendFlip ? ' active' : ''), () => {
+          engine.recordCheckpoint();
           engine.updateWire(selWire.id, { bendFlip: !selWire.bendFlip });
           rebuildVisuals();
           playSnapClip();
         });
         mkRouteBtn('غينة ICTA', 'ws-mini-chip' + (selWire.useConduit ? ' active' : ''), () => {
+          engine.recordCheckpoint();
           engine.updateWire(selWire.id, { useConduit: !selWire.useConduit });
           rebuildVisuals();
           playSnapClip();
         });
         if (selWire.manualWaypoints || (selWire.customVias && selWire.customVias.length > 0)) {
           mkRouteBtn('↺ تلقائي', 'ws-mini-chip', () => {
+            engine.recordCheckpoint();
             engine.updateWire(selWire.id, { resetAutoRoute: true });
             rebuildVisuals();
             playSnapClip();
           });
         }
         mkRouteBtn('🗑 حذف السلك', 'ws-mini-chip danger', () => {
+          engine.recordCheckpoint();
           engine.removeWire(selWire.id);
           selectedWireId = null;
           rebuildVisuals();
@@ -801,6 +994,7 @@ export function createWorkshopController({
         });
       } else {
         mkRouteBtn('↩ تراجع سلك', 'ws-mini-chip danger', () => {
+          engine.recordCheckpoint();
           if (engine.removeLastWire()) {
             rebuildVisuals();
             renderWireBar();
@@ -811,6 +1005,10 @@ export function createWorkshopController({
       mkRouteBtn(wireXray ? '👻 القطع: شفافة ✓' : '👻 شفافية القطع', 'ws-mini-chip' + (wireXray ? ' active' : ''), () => {
         wireXray = !wireXray;
         if (sceneHandle) sceneHandle.setWireXray(wireXray);
+        const topXray = document.getElementById('xrayBtn');
+        topXray?.classList.toggle('active', wireXray);
+        topXray?.setAttribute('aria-pressed', String(wireXray));
+        rebuildVisuals();
         renderWireBar();
         markRenderDirty(300);
         playSnapClip();
@@ -844,6 +1042,7 @@ export function createWorkshopController({
           wireColor = opt.color;
           wireRole = opt.role;
           if (selWire) {
+            engine.recordCheckpoint();
             engine.updateWire(selWire.id, { color: opt.color, role: opt.role });
             rebuildVisuals();
             playSnapClip();
@@ -865,6 +1064,7 @@ export function createWorkshopController({
         btn.addEventListener('click', () => {
           wireDiameter = d.mm2;
           if (selWire) {
+            engine.recordCheckpoint();
             engine.updateWire(selWire.id, { diameterMm2: d.mm2 });
             rebuildVisuals();
             playSnapClip();
@@ -903,27 +1103,33 @@ export function createWorkshopController({
         wsCatTabsRow.appendChild(b);
       });
 
-      const indBtn = document.createElement('button');
-      indBtn.type = 'button';
-      indBtn.className = 'ws-cat-tab' + (showIndustrial ? ' active' : '');
-      indBtn.textContent = showIndustrial ? '⚙️ صناعي 3~: مفعّل' : '⚙️ ملحق صناعي 3~';
-      indBtn.addEventListener('click', () => {
-        showIndustrial = !showIndustrial;
-        if (!showIndustrial) {
-          const curDef = getCatalogItem(placingKind);
-          if (curDef?.industrial) placingKind = 'mcb_1pn';
-          if (catalogCat === 'contactor') catalogCat = 'din';
-        }
-        renderCatalogBar();
-        rebuildVisuals();
-        playSnapClip();
-      });
-      wsCatTabsRow.appendChild(indBtn);
+      if (enclosureMode !== 'industrial') {
+        const indBtn = document.createElement('button');
+        indBtn.type = 'button';
+        indBtn.className = 'ws-cat-tab' + (showIndustrial ? ' active' : '');
+        indBtn.textContent = showIndustrial ? '⚙️ صناعي 3~: مفعّل' : '⚙️ ملحق صناعي 3~';
+        indBtn.addEventListener('click', () => {
+          showIndustrial = !showIndustrial;
+          if (!showIndustrial) {
+            const curDef = getCatalogItem(placingKind);
+            if (curDef?.industrial) placingKind = 'mcb_1pn';
+            if (catalogCat === 'contactor') catalogCat = 'din';
+          }
+          renderCatalogBar();
+          rebuildVisuals();
+          playSnapClip();
+        });
+        wsCatTabsRow.appendChild(indBtn);
+      }
     }
 
     if (wsCatalogCardsRow) {
       wsCatalogCardsRow.innerHTML = '';
-      WORKSHOP_CATALOG.filter((item) => item.category === catalogCat && (!item.industrial || showIndustrial)).forEach((item) => {
+      const filteredCards = WORKSHOP_CATALOG.filter((item) => item.category === catalogCat && (!item.industrial || showIndustrial));
+      if (enclosureMode === 'industrial') {
+        filteredCards.sort((a, b) => (b.industrial ? 1 : 0) - (a.industrial ? 1 : 0));
+      }
+      filteredCards.forEach((item) => {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'ws-lib-card' + (placingKind === item.kind ? ' active' : '');
@@ -958,16 +1164,22 @@ export function createWorkshopController({
         selectedWireId = null;
       }
       if (next !== 'screwdriver' && sceneHandle) sceneHandle.positionScrewdriverAt(null);
-      if (sceneHandle) sceneHandle.setWireXray(next === 'wire' && wireXray);
+      if (sceneHandle) sceneHandle.setWireXray(wireXray);
 
-      // Auto Front-Lock Camera in Wire / Place modes so 1-finger taps never spin the 3D board by accident
+      // Auto Front-Lock Camera in Wire / Place modes unless user explicitly locked/unlocked camera
       if (next === 'wire' || next === 'place') {
-        boardLocked = true;
-        if (prevMode !== 'wire' && prevMode !== 'place' && sceneHandle) {
+        if (userLockOverride === null) boardLocked = true;
+        if (prevMode !== 'wire' && prevMode !== 'place' && sceneHandle && !userLockOverride) {
           if (isViewingRear()) toggleBoardFlip(false);
         }
       } else if (next === 'interact') {
-        boardLocked = false;
+        if (userLockOverride === null) boardLocked = false;
+      }
+      if (wsDockCollapsed) {
+        setDockCollapsed(false);
+      } else if (typeof window !== 'undefined' && (window.innerWidth <= 560 || window.innerHeight <= 740)) {
+        tpBannerCollapsed = true;
+        syncTpBannerCollapseUI();
       }
     }
     if (wsToolsRow) {
@@ -992,6 +1204,7 @@ export function createWorkshopController({
   if (wsSupplyBtn) {
     wsSupplyBtn.addEventListener('click', () => {
       const next = engine.getSupplyMode() === 'single_230v' ? 'three_400v' : 'single_230v';
+      engine.recordCheckpoint();
       engine.setSupplyMode(next);
       if (next === 'three_400v') showIndustrial = true;
       selectedCompId = null;
@@ -1010,6 +1223,7 @@ export function createWorkshopController({
   if (wsLockBtn) {
     wsLockBtn.addEventListener('click', () => {
       boardLocked = !boardLocked;
+      userLockOverride = boardLocked;
       updateLockUI();
       showToast(boardLocked ? 'تم تثبيت اللوحة والكاميرا مؤقتاً' : 'تم فك تثبيت اللوحة للتدوير والتحريك', null, 2400);
       playSnapClip();
@@ -1041,11 +1255,7 @@ export function createWorkshopController({
       if (!isActive) return;
       wsCamAnimActive = false;
       updateFlipUI();
-      if (wsQuickFocusRow) {
-        wsQuickFocusRow.querySelectorAll('[data-ws-view]').forEach((btn) => {
-          btn.classList.toggle('active', btn.dataset.wsView === 'all');
-        });
-      }
+      setWorkshopFocus('all');
     });
   }
   if (wsBoardBtn) {
@@ -1055,18 +1265,68 @@ export function createWorkshopController({
       sceneHandle.setBoardVisible(next);
       wsBoardBtn.textContent = next ? '👁️ إخفاء اللوحة' : '👁️ إظهار اللوحة';
       wsBoardBtn.classList.toggle('active', !next);
+      renderWireBar();
       markShadowDirty(0);
     });
   }
+  function syncCoverBtnUI() {
+    if (!wsCoverBtn) return;
+    const isInd = enclosureMode === 'industrial';
+    wsCoverBtn.textContent = isInd
+      ? (coverOpen ? '🚪 إغلاق الباب' : '🚪 فتح الباب')
+      : (coverOpen ? '📦 إغلاق العلبة' : '📦 فتح العلبة');
+    wsCoverBtn.classList.toggle('active', isInd ? coverOpen : !coverOpen);
+  }
+
+  function setCoverOpen(nextOpen = null, immediate = false) {
+    if (!sceneHandle) return;
+    coverOpen = nextOpen === null ? !coverOpen : Boolean(nextOpen);
+    const targetAngle = sceneHandle.setEnclosureCoverOpen(coverOpen, immediate);
+    if (immediate) {
+      engine.setDoorOpenAngle(enclosureMode === 'industrial' ? targetAngle : 0);
+      rebuildVisuals();
+    } else if (enclosureMode === 'industrial') {
+      markRenderDirty(750);
+    }
+    syncCoverBtnUI();
+    markShadowDirty(0);
+  }
+
   if (wsCoverBtn) {
     wsCoverBtn.addEventListener('click', () => {
-      if (!sceneHandle) return;
-      coverOpen = !coverOpen;
-      sceneHandle.setEnclosureCoverOpen(coverOpen);
-      wsCoverBtn.textContent = coverOpen ? '📦 إغلاق العلبة' : '📦 فتح العلبة';
-      markShadowDirty(0);
+      setCoverOpen();
+      playSnapClip();
+      if (enclosureMode === 'industrial') {
+        showToast(coverOpen ? '🚪 جارٍ فتح باب الخزانة الصناعية...' : '🚪 جارٍ إغلاق باب الخزانة', null, 1800);
+      }
     });
   }
+  const mfExportModal = createMultifilarExportModal({
+    getExportContext: () => ({
+      components: engine.getComponents(),
+      wires: engine.getWires(),
+      supplyMode: engine.getSupplyMode(),
+      enclosureMode,
+      telemetry: engine.getTelemetry(),
+      activeTpPreset: activeTpId ? getTpPreset(activeTpId) : null,
+      standardName: getActiveStandard()?.displayName || 'NF C 15-100 / IEC 60617'
+    }),
+    onNotify: (msg) => showToast(msg, null, 2800)
+  });
+
+  if (wsExportBtn) {
+    wsExportBtn.addEventListener('click', () => {
+      mfExportModal.open();
+      playSnapClip();
+    });
+  }
+  if (wsTpExportBtn) {
+    wsTpExportBtn.addEventListener('click', () => {
+      mfExportModal.open();
+      playSnapClip();
+    });
+  }
+
   if (wsFinishBtn) {
     wsFinishBtn.addEventListener('click', () => {
       const cur = getBoardFinish();
@@ -1127,11 +1387,13 @@ export function createWorkshopController({
       const comp = engine.getComponents().find((c) => c.id === selectedCompId);
       if (!comp) return;
       if (comp && getDeviceCapabilities(comp.kind).supportsDelay) {
+        engine.recordCheckpoint();
         const opts = getCatalogItem(comp.kind)?.delayOptions ?? [3, 5, 10, 15];
         const nextDelay = opts[(opts.indexOf(comp.delaySec) + 1) % opts.length];
         engine.setComponentDelay(comp.id, nextDelay);
         showToast(`${comp.label}: ضبط الزمن ${nextDelay}s`);
       } else {
+        engine.recordCheckpoint();
         const opts = getCatalogItem(comp.kind)?.ratingOptions ?? [10, 16, 20, 25, 32];
         const nextA = opts[(opts.indexOf(comp.ratingA) + 1) % opts.length];
         engine.setComponentRating(comp.id, nextA);
@@ -1169,6 +1431,8 @@ export function createWorkshopController({
   if (wsDeleteCompBtn) {
     wsDeleteCompBtn.addEventListener('click', () => {
       if (!selectedCompId) return;
+      const compObj = engine.getComponents().find((c) => c.id === selectedCompId);
+      engine.recordCheckpoint();
       if (engine.removeComponent(selectedCompId)) {
         selectedCompId = null;
         movingCompId = null;
@@ -1178,8 +1442,60 @@ export function createWorkshopController({
         renderWireBar();
         rebuildVisuals();
         playSnapClip();
-        showToast('تم حذف القطعة');
+        showToast(
+          `تم حذف (${compObj?.label || 'القطعة'})`,
+          [{ label: '↩ تراجع عن الحذف', variant: 'primary', onClick: () => { toastUntil = 0; performUndo(); } }],
+          5500
+        );
       }
+    });
+  }
+
+  function applyEnclosureMode(mode) {
+    enclosureMode = mode === 'industrial' ? 'industrial' : 'domestic';
+    engine.setEnclosureMode(enclosureMode);
+    if (enclosureMode === 'industrial') {
+      showIndustrial = true;
+      if (engine.getSupplyMode() !== 'three_400v') engine.setSupplyMode('three_400v');
+    } else {
+      engine.setDoorOpenAngle(0);
+    }
+    if (sceneHandle) sceneHandle.setEnclosureMode(enclosureMode);
+    syncTelemetryUI(engine.getTelemetry());
+    renderCatalogBar();
+  }
+
+  function enterFreeIndustrialCabinet() {
+    activeTpId = null;
+    tpShowingSolution = false;
+    applyEnclosureMode('industrial');
+    engine.setSupplyMode('three_400v');
+    engine.resetWorkshop();
+    selectedCompId = null;
+    movingCompId = null;
+    selectedTerminalId = null;
+    wireDraftVias = [];
+    wireHoverTarget = null;
+    selectedWireId = null;
+    renderTpBanner();
+    setToolMode('place');
+    setCoverOpen(true, true);
+    setWorkshopFocus('all', true);
+    rebuildVisuals();
+    showToast('🏭 العلبة الصناعية الحرة IP65 جاهزة (400V 3~) — ركّب الكونتاكتور والمرحل والمحرك!', null, 4200);
+  }
+
+  if (wsIndBar) {
+    wsIndBar.querySelectorAll('[data-ind-tp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.indTp;
+        if (val === 'free') {
+          enterFreeIndustrialCabinet();
+        } else {
+          loadGuidedTp(Number(val), true);
+        }
+        playSnapClip();
+      });
     });
   }
 
@@ -1188,17 +1504,18 @@ export function createWorkshopController({
     if (!preset) return false;
     activeTpId = preset.id;
     tpShowingSolution = Boolean(withSolution);
+    applyEnclosureMode(preset.section === 'industrial' ? 'industrial' : 'domestic');
     selectedCompId = null;
     movingCompId = null;
     selectedTerminalId = null;
     wireDraftVias = [];
     wireHoverTarget = null;
     selectedWireId = null;
-    wireXray = false;
-    if (sceneHandle) sceneHandle.setWireXray(false);
+    if (sceneHandle) sceneHandle.setWireXray(wireXray);
     engine.loadPreset(preset, tpShowingSolution);
     setToolMode(tpShowingSolution ? 'interact' : 'wire');
-    setWorkshopFocus('all', false);
+    setCoverOpen(preset.section === 'industrial' ? !tpShowingSolution : true, true);
+    setWorkshopFocus('all', true);
     renderTpBanner();
     rebuildVisuals();
     showToast(
@@ -1310,9 +1627,10 @@ export function createWorkshopController({
     if (!raycaster.ray.intersectPlane(_segDragPlane, _tmpVecA)) return null;
     sceneHandle.rigRoot.worldToLocal(_tmpVecA);
 
-    const { minY, maxY, minZ, maxZ, frontPlaneYThreshold, frontPlaneDinX, frontPlaneWallX, rearPlaneX } = BOARD_LAYOUT.dragBounds;
+    const { minY, maxY, minZ, maxZ } = BOARD_LAYOUT.dragBounds;
+    const effMaxZ = enclosureMode === 'industrial' && coverOpen ? Math.max(maxZ, 340) : maxZ;
     const clampY = Math.max(minY, Math.min(maxY, _tmpVecA.y));
-    const clampZ = Math.max(minZ, Math.min(maxZ, _tmpVecA.z));
+    const clampZ = Math.max(minZ, Math.min(effMaxZ, _tmpVecA.z));
     let y = Math.round(clampY / 4) * 4;
     let z = Math.round(clampZ / 4) * 4;
     if (snapAnchor) {
@@ -1332,9 +1650,10 @@ export function createWorkshopController({
     sceneHandle.rigRoot.worldToLocal(_tmpVecA);
 
     const rearView = isViewingRear();
-    const { minY, maxY, minZ, maxZ, frontPlaneYThreshold, frontPlaneDinX, frontPlaneWallX, rearPlaneX } = BOARD_LAYOUT.dragBounds;
+    const { minY, maxY, minZ, maxZ } = BOARD_LAYOUT.dragBounds;
+    const effMaxZ = enclosureMode === 'industrial' && coverOpen ? Math.max(maxZ, 340) : maxZ;
     const clampY = Math.max(minY, Math.min(maxY, _tmpVecA.y));
-    const clampZ = Math.max(minZ, Math.min(maxZ, _tmpVecA.z));
+    const clampZ = Math.max(minZ, Math.min(effMaxZ, _tmpVecA.z));
 
     let y = Math.round(clampY / 4) * 4;
     let z = Math.round(clampZ / 4) * 4;
@@ -1373,18 +1692,25 @@ export function createWorkshopController({
       }
     }
 
+    if (wsMeterMode) {
+      const nearMeterTerm = findBestScreenTerminal(clientX, clientY);
+      if (nearMeterTerm) {
+        return { hitType: 'meter_terminal', term: nearMeterTerm };
+      }
+    }
+
     if (toolMode === 'wire') {
+      // Screen-space terminal picking takes priority near pins so handles never block terminal clicks
+      const nearTerm = findBestScreenTerminal(clientX, clientY);
+      if (nearTerm) {
+        return { hitType: 'terminal', term: nearTerm };
+      }
+
       if (sceneHandle.wireHandleHits.length > 0) {
         const hh = raycaster.intersectObjects(sceneHandle.wireHandleHits, false);
         if (hh.length > 0) {
           return { hitType: 'wire_handle', wireHandle: hh[0].object.userData.wireHandle };
         }
-      }
-
-      // Classic Control priority: screen-space nearest terminal pin beats crowded wire & housing overlaps
-      const nearTerm = findBestScreenTerminal(clientX, clientY);
-      if (nearTerm) {
-        return { hitType: 'terminal', term: nearTerm };
       }
 
       if (sceneHandle.grommetHits?.length > 0) {
@@ -1424,14 +1750,6 @@ export function createWorkshopController({
       }
     }
 
-    if (sceneHandle.componentHits.length > 0) {
-      const ch = raycaster.intersectObjects(sceneHandle.componentHits, false);
-      if (ch.length > 0) {
-        const d = ch[0].object.userData.workshopComp;
-        return { hitType: 'component', id: d.id, kind: d.kind, secondary: Boolean(d.secondary) };
-      }
-    }
-
     if (toolMode === 'wire' && selectedTerminalId && manualRouteMode) {
       const tFrom = engine.getTerminalById(selectedTerminalId);
       const anchorPt = wireDraftVias.length > 0
@@ -1440,6 +1758,21 @@ export function createWorkshopController({
       const viaPt = raycastWiringPlane(clientX, clientY, anchorPt);
       if (viaPt) {
         return { hitType: 'board_via', point: viaPt };
+      }
+    }
+
+    if (sceneHandle.componentHits.length > 0) {
+      const ch = raycaster.intersectObjects(sceneHandle.componentHits, false);
+      if (ch.length > 0) {
+        const d = ch[0].object.userData.workshopComp;
+        return { hitType: 'component', id: d.id, kind: d.kind, secondary: Boolean(d.secondary) };
+      }
+    }
+
+    if (sceneHandle.doorToggleHits?.length > 0 && enclosureMode === 'industrial') {
+      const dh = raycaster.intersectObjects(sceneHandle.doorToggleHits, false);
+      if (dh.length > 0) {
+        return { hitType: 'door_toggle' };
       }
     }
 
@@ -1691,6 +2024,7 @@ export function createWorkshopController({
         controls.enabled = true;
         controls.enableRotate = !boardLocked;
         if (e.type !== 'pointercancel') {
+          engine.recordCheckpoint();
           engine.updateWire(wId, { manualWaypoints: finalPts });
           playSnapClip();
         }
@@ -1714,8 +2048,20 @@ export function createWorkshopController({
     if (dist > 14) return;
 
     const hit = hitTestWorkshop(e.clientX, e.clientY);
+    if (hit.hitType === 'meter_terminal' && wsMeterMode && hit.term) {
+      const tid = hit.term.id;
+      if (!wsMeterTermIdA) wsMeterTermIdA = tid;
+      else if (wsMeterTermIdA === tid && !wsMeterTermIdB) wsMeterTermIdA = null;
+      else if (wsMeterTermIdB === tid) wsMeterTermIdB = null;
+      else wsMeterTermIdB = tid;
+      renderWorkshopMeterCard();
+      playSnapClip();
+      return;
+    }
+
     if (hit.hitType === 'slot' && movingCompId) {
       const comp = engine.getComponents().find((c) => c.id === movingCompId);
+      engine.recordCheckpoint();
       const ok = engine.moveComponent(movingCompId, hit.index ?? 0, hit.attachedToId);
       if (ok) {
         movingCompId = null;
@@ -1731,6 +2077,7 @@ export function createWorkshopController({
     }
 
     if (hit.hitType === 'slot' && toolMode === 'place') {
+      engine.recordCheckpoint();
       const placed = engine.addComponent(placingKind, hit.index ?? 0, hit.attachedToId);
       if (placed) {
         selectedCompId = placed.id;
@@ -1841,6 +2188,13 @@ export function createWorkshopController({
       return;
     }
 
+    if (hit.hitType === 'door_toggle') {
+      setCoverOpen();
+      playSnapClip();
+      showToast(coverOpen ? '🚪 جارٍ فتح باب الخزانة...' : '🚪 جارٍ إغلاق باب الخزانة', null, 1800);
+      return;
+    }
+
     if (hit.hitType === 'interact_wire_hint' && toolMode === 'interact') {
       playSnapClip();
       showToast(
@@ -1862,7 +2216,14 @@ export function createWorkshopController({
 
     if (hit.hitType === 'component') {
       movingCompId = null;
-      if (toolMode === 'wire') {
+      if (wsMeterMode) {
+      const nearMeterTerm = findBestScreenTerminal(clientX, clientY);
+      if (nearMeterTerm) {
+        return { hitType: 'meter_terminal', term: nearMeterTerm };
+      }
+    }
+
+    if (toolMode === 'wire') {
         wirePickCompId = hit.id;
         selectedWireId = null;
         playSnapClip();
@@ -1909,7 +2270,71 @@ export function createWorkshopController({
           if (hitCaps.isBreakerSound) playBreakerFlip();
           else playSnapClip();
           if (hitCaps.supportsPlugLoad || hitCaps.isJBox) rebuildVisuals();
-          showToast(msg);
+
+          const compsNow = engine.getComponents();
+          const trippedAu = compsNow.find((c) => c.kind === 'emergency_stop' && !c.isClosed);
+          const trippedLrd = compsNow.find((c) => c.kind === 'thermal_relay_lrd' && c.tripped);
+          const tryingStart = hit.kind === 'pushbutton_no' || hit.kind === 'selector_2pos' || hit.kind === 'selector_3pos';
+
+          if (hit.kind === 'emergency_stop' && !compsNow.find((c) => c.id === hit.id)?.isClosed) {
+            showToast(
+              '🛑 تم تفعيل التوقف الطارئ (AU مفتوح) — اضغط زر AU مجدداً أو اختر تحرير لإعادة التشغيل',
+              [
+                {
+                  label: '🔓 تحرير التوقف الطارئ (AU)',
+                  variant: 'primary',
+                  onClick: () => {
+                    toastUntil = 0;
+                    engine.toggleComponentControl(hit.id);
+                    playSnapClip();
+                    markRenderDirty(650);
+                    showToast('✅ تم تحرير AU — اضغط الآن على ▶ S1 بدء لتشغيل المحرك');
+                  }
+                }
+              ],
+              6500
+            );
+          } else if (tryingStart && trippedAu) {
+            playBlocked();
+            showToast(
+              '🛑 لا يمكن تشغيل المحرك لأن التوقف الطارئ (AU) ما زال مفعّلاً! حرر AU أولاً:',
+              [
+                {
+                  label: '🔓 تحرير AU الآن',
+                  variant: 'primary',
+                  onClick: () => {
+                    toastUntil = 0;
+                    engine.toggleComponentControl(trippedAu.id);
+                    playSnapClip();
+                    markRenderDirty(650);
+                    showToast('✅ تم تحرير التوقف الطارئ — اضغط الآن ▶ S1 بدء');
+                  }
+                }
+              ],
+              6500
+            );
+          } else if (tryingStart && trippedLrd) {
+            playBlocked();
+            showToast(
+              '⚠️ المرحل الحراري LRD فاصل (95-96 مفتوح)! أعد ضبط LRD أولاً لتشغيل المحرك:',
+              [
+                {
+                  label: '🔄 إعادة ضبط LRD',
+                  variant: 'primary',
+                  onClick: () => {
+                    toastUntil = 0;
+                    engine.toggleComponentControl(trippedLrd.id);
+                    playSnapClip();
+                    markRenderDirty(650);
+                    showToast('✅ تم إعادة ضبط LRD — اضغط الآن ▶ S1 بدء');
+                  }
+                }
+              ],
+              6500
+            );
+          } else {
+            showToast(msg);
+          }
           markRenderDirty(650);
         } else {
           const comp = engine.getComponents().find((c) => c.id === hit.id);
@@ -1964,7 +2389,7 @@ export function createWorkshopController({
   }
 
   return {
-    async activate() {
+    async activate(options = {}) {
       isActive = true;
       onResetRig?.();
       if (!sceneHandle) {
@@ -1978,8 +2403,13 @@ export function createWorkshopController({
         await initPromise;
       }
       parentGroup.visible = true;
+      if (options.enclosureMode) {
+        applyEnclosureMode(options.enclosureMode);
+      } else {
+        applyEnclosureMode(enclosureMode);
+      }
       if (wsDockEl) wsDockEl.style.display = 'flex';
-      [wsFlipBtn, wsHelpBtn, wsBoardBtn, wsCoverBtn, wsFinishBtn, wsResetBtn].forEach((el) => {
+      [wsFlipBtn, wsHelpBtn, wsBoardBtn, wsCoverBtn, wsExportBtn, wsFinishBtn, wsResetBtn].forEach((el) => {
         if (el) el.style.display = 'inline-flex';
       });
       if (wsBoardBtn && sceneHandle) {
@@ -1987,7 +2417,7 @@ export function createWorkshopController({
         wsBoardBtn.textContent = vis ? '👁️ إخفاء اللوحة' : '👁️ إظهار اللوحة';
         wsBoardBtn.classList.toggle('active', !vis);
       }
-      if (wsCoverBtn) wsCoverBtn.textContent = coverOpen ? '📦 إغلاق العلبة' : '📦 فتح العلبة';
+      syncCoverBtnUI();
       if (wsLiveGuideEl) wsLiveGuideEl.style.display = 'block';
       lastAlertKey = '';
       updateLockUI();
@@ -1997,22 +2427,27 @@ export function createWorkshopController({
           btn.classList.toggle('active', btn.dataset.wsView === 'all');
         });
       }
+      userLockOverride = null;
       setToolMode(toolMode);
       renderTpBanner();
       renderSelectedCompBar();
       renderLiveGuide();
       syncTelemetryUI(engine.getTelemetry());
+      syncHistoryButtons();
       openOnboarding(false);
       markShadowDirty(0);
       markRenderDirty(700);
     },
     deactivate() {
+      setMeterMode(false);
       isActive = false;
+      userLockOverride = null;
       wsCamAnimActive = false;
       activePointers.clear();
       activeDrag = null;
       wireHoverTarget = null;
       wireDraftVias = [];
+      wireXray = false;
       parentGroup.visible = false;
       if (sceneHandle) {
         sceneHandle.setWirePreview([]);
@@ -2020,16 +2455,22 @@ export function createWorkshopController({
       }
       if (wsDockEl) wsDockEl.style.display = 'none';
       if (wsSelectedBar) wsSelectedBar.style.display = 'none';
-      [wsFlipBtn, wsHelpBtn, wsBoardBtn, wsCoverBtn, wsFinishBtn, wsResetBtn].forEach((el) => {
+      [wsFlipBtn, wsHelpBtn, wsBoardBtn, wsCoverBtn, wsExportBtn, wsFinishBtn, wsResetBtn].forEach((el) => {
         if (el) el.style.display = 'none';
       });
+      mfExportModal.close();
       if (wsLiveGuideEl) wsLiveGuideEl.style.display = 'none';
       if (wsTpBanner) wsTpBanner.style.display = 'none';
+      if (wsIndBar) wsIndBar.style.display = 'none';
       if (wsObModal) wsObModal.style.display = 'none';
+      setMainsHum(false);
       controls.enabled = true;
       controls.enableRotate = true;
     },
     isActive: () => isActive,
+    getEnclosureMode: () => enclosureMode,
+    setEnclosureMode: applyEnclosureMode,
+    enterFreeIndustrialCabinet,
     loadGuidedTp,
     clearGuidedTp() {
       activeTpId = null;
@@ -2039,13 +2480,36 @@ export function createWorkshopController({
     getActiveTpId: () => activeTpId,
     setBoardLocked: (locked) => {
       boardLocked = locked;
+      userLockOverride = locked;
       updateLockUI();
     },
+    setMeterMode,
+    toggleMeterMode: () => setMeterMode(!wsMeterMode),
+    undo: performUndo,
+    redo: performRedo,
+    refreshLanguage() {
+      if (!isActive) return;
+      if (wsDockCollapseBtn) wsDockCollapseBtn.textContent = i18n(wsDockCollapsed ? 'ws.expand' : 'ws.collapse');
+      updateLockUI();
+      updateFlipUI();
+      syncCoverBtnUI();
+      renderLiveGuide();
+      renderWireBar();
+      syncTelemetryUI(engine.getTelemetry());
+    },
+    setXray: (enabled) => {
+      wireXray = Boolean(enabled);
+      if (sceneHandle) sceneHandle.setWireXray(wireXray);
+      rebuildVisuals();
+      renderWireBar();
+      markRenderDirty(250);
+    },
+    isXray: () => wireXray,
     step(dt, flowEnabled) {
       if (!isActive || !sceneHandle) return { animMoving: false, hasFlow: false };
       if (wsCamAnimActive) {
-        controls.target.lerp(wsCamTarget, 0.18);
-        camera.position.lerp(wsCamPos, 0.18);
+        controls.target.lerp(wsCamTarget, 0.34);
+        camera.position.lerp(wsCamPos, 0.34);
         controls.update();
         markRenderDirty(120);
         if (camera.position.distanceTo(wsCamPos) < 1.2 && controls.target.distanceTo(wsCamTarget) < 0.8) {
@@ -2073,8 +2537,14 @@ export function createWorkshopController({
       }
       const currents = engine.getBranchCurrents();
       const visState = sceneHandle.applyTelemetry(telemetry, currents, dt, flowEnabled);
+      if (visState.doorSettledAngle !== null && visState.doorSettledAngle !== undefined) {
+        if (engine.setDoorOpenAngle(visState.doorSettledAngle)) {
+          rebuildVisuals();
+        }
+      }
+      setMainsHum(Boolean(telemetry.motorRunning && !telemetry.isTripped));
       syncTelemetryUI(telemetry);
-      return visState;
+      return { ...visState, animMoving: Boolean(visState?.animMoving || wsCamAnimActive) };
     },
     onPointerDown,
     onPointerMove,
