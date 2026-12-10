@@ -259,8 +259,8 @@ export function computeZoneFocusBox(zone, components, getWorldPos, getSpec, isMo
   );
   if (zone === 'all') {
     return {
-      target: [0, isMobileLand ? -42 : hasExternalMotor ? -85 : layout.board.centerY, layout.board.centerZ],
-      needH: hasExternalMotor ? layout.board.heightMm + 460 : layout.board.heightMm - 15,
+      target: [0, isMobileLand ? -20 : hasExternalMotor ? 4 : layout.board.centerY, layout.board.centerZ],
+      needH: hasExternalMotor ? 830 : layout.board.heightMm - 15,
       needW: layout.board.widthMm + (hasExternalMotor ? 80 : 10)
     };
   }
@@ -313,6 +313,148 @@ export function computeZoneFocusBox(zone, components, getWorldPos, getSpec, isMo
     needH: spanH,
     needW: spanW
   };
+}
+
+/**
+ * Computes camera target & distance so `focusBox` (`needH`, `needW`) fits strictly inside
+ * the unobstructed viewport region after subtracting HUD safe-area margins.
+ */
+export function computeSafeViewportCamera(
+  focusBox,
+  {
+    vFovDeg = 44,
+    aspect = 1,
+    viewportW = 1280,
+    viewportH = 800,
+    topPx = 0,
+    bottomPx = 0,
+    leftPx = 0,
+    rightPx = 0,
+    pad = 1.04,
+    camDir = [0.95, 0.08, 0.22]
+  } = {}
+) {
+  const vw = Math.max(1, Number(viewportW) || 1280);
+  const vh = Math.max(1, Number(viewportH) || 800);
+  const asp = Math.max(0.25, Number(aspect) || vw / vh);
+  const clampTop = Math.max(0, Math.min(vh * 0.45, Number(topPx) || 0));
+  const clampBot = Math.max(0, Math.min(vh * 0.55, Number(bottomPx) || 0));
+  const clampLeft = Math.max(0, Math.min(vw * 0.42, Number(leftPx) || 0));
+  const clampRight = Math.max(0, Math.min(vw * 0.42, Number(rightPx) || 0));
+
+  const clearH = Math.max(vh * 0.36, vh - clampTop - clampBot);
+  const clearW = Math.max(vw * 0.44, vw - clampLeft - clampRight);
+  const clearRatioV = clearH / vh;
+  const clearRatioH = clearW / vw;
+
+  const tanHalfV = Math.tan(((Number(vFovDeg) || 44) * Math.PI) / 360);
+  const tanHalfH = tanHalfV * asp;
+  const needH = (focusBox?.needH || 500) * pad;
+  const needW = (focusBox?.needW || 420) * pad;
+
+  const distV = (needH * 0.5) / (tanHalfV * clearRatioV);
+  const distH = (needW * 0.5) / (tanHalfH * clearRatioH);
+  const dist = Math.max(distV, distH);
+
+  const dLen = Math.hypot(camDir[0], camDir[1], camDir[2]) || 1;
+  const nx = camDir[0] / dLen;
+  const ny = camDir[1] / dLen;
+  const nz = camDir[2] / dLen;
+
+  // Screen vertical shift so focused bounds center inside [clampTop .. vh - clampBot]
+  const fullWorldH = 2 * dist * tanHalfV;
+  const fullWorldW = 2 * dist * tanHalfH;
+  const effBot = Math.max(0, vh - clampTop - clearH);
+  const shiftYWorld = (((effBot - clampTop) * 0.5) / vh) * fullWorldH;
+
+  // Minimum horizontal nudge only when centered projection intersects an open side rail
+  const projHalfWPx = ((needW * 0.5) / (dist * tanHalfH)) * (vw * 0.5);
+  const minLeftEdge = vw * 0.5 - projHalfWPx;
+  const maxRightEdge = vw * 0.5 + projHalfWPx;
+  let shiftRightPx = 0;
+  if (minLeftEdge < clampLeft || maxRightEdge > vw - clampRight) {
+    const idealMidX = clampLeft + clearW * 0.5;
+    shiftRightPx = idealMidX - vw * 0.5;
+  }
+  const rLen = Math.hypot(nz, -nx) || 1;
+  const rx = nz / rLen;
+  const rz = -nx / rLen;
+  const hOffsetSigned = (-shiftRightPx / vw) * fullWorldW;
+
+  const baseT = focusBox?.target || [0, 42, -10];
+  const tx = baseT[0] + rx * hOffsetSigned;
+  const ty = baseT[1] - shiftYWorld;
+  const tz = baseT[2] + rz * hOffsetSigned;
+  return {
+    target: [tx, ty, tz],
+    position: [tx + nx * dist, ty + ny * dist, tz + nz * dist],
+    dist
+  };
+}
+
+/**
+ * Measures active HUD panel bounding rects in the DOM so 3D camera framing avoids floating overlays.
+ */
+export function measureHudSafeInsets({ workshopActive = false, viewportW, viewportH } = {}) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { topPx: 56, bottomPx: 140, leftPx: 10, rightPx: 10 };
+  }
+  const vw = viewportW || window.innerWidth || 1280;
+  const vh = viewportH || window.innerHeight || 800;
+  const visRect = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  };
+
+  let topPx = 56;
+  const topActs = visRect('topActions');
+  if (topActs) topPx = Math.max(topPx, Math.ceil(topActs.bottom + 8));
+
+  const stackIds = ['statusPillsRow', 'safetyAlertPill', 'wsIndBar', 'wsTpBanner', 'wsLiveGuide'];
+  let stackRight = 8;
+  let stackRightTall = false;
+  for (const id of stackIds) {
+    const r = visRect(id);
+    if (!r) continue;
+    const spansCenter = vw < 860 || (r.left < vw * 0.72 && r.right > vw * 0.28);
+    if (spansCenter) {
+      topPx = Math.max(topPx, Math.ceil(r.bottom + 8));
+    } else if (r.bottom > 105) {
+      stackRightTall = true;
+      stackRight = Math.max(stackRight, Math.ceil(vw - r.left + 10));
+    }
+  }
+
+  let bottomPx = 76;
+  const navRect = visRect('appNavBar');
+  if (navRect) bottomPx = Math.max(bottomPx, Math.ceil(vh - navRect.top + 10));
+
+  const dockIds = workshopActive ? ['workshopDock'] : ['bottomDock', 'drawer'];
+  const dockPadBottom = vw < 860 ? 18 : 12;
+  for (const id of dockIds) {
+    const r = visRect(id);
+    if (!r) continue;
+    // Ignore desktop side-rail drawers that do not sit over the center bottom
+    if (vw >= 860 && r.width < vw * 0.36 && (r.right < vw * 0.42 || r.left > vw * 0.58)) continue;
+    bottomPx = Math.max(bottomPx, Math.ceil(vh - r.top + dockPadBottom));
+  }
+
+  let leftPx = 10;
+  let rightPx = stackRightTall && vw >= 860 && vw < 1180 ? stackRight : 10;
+  if (vw >= 860) {
+    for (const id of ['wsCatalogBox', 'wsWireBox', 'wsSelectedBar', 'drawer', 'flowOverlayCard']) {
+      const r = visRect(id);
+      if (!r || r.width >= vw * 0.42) continue;
+      if (r.left + r.width * 0.5 < vw * 0.5) leftPx = Math.max(leftPx, Math.ceil(r.right + 12));
+      else rightPx = Math.max(rightPx, Math.ceil(vw - r.left + 12));
+    }
+    if (stackRightTall) rightPx = Math.max(rightPx, stackRight);
+  }
+  return { topPx, bottomPx, leftPx, rightPx };
 }
 
 /**

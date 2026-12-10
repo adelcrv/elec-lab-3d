@@ -239,7 +239,7 @@
       </button>
       <button id="drawerToggleBtn" class="dock-btn neutral" type="button" data-i18n="ui.tools_open">الأدوات ▾</button>
     </div>
-    <div id="workshopDock" style="display:none;">
+    <div id="workshopDock" style="display:none;" data-focus-open="0">
       <div id="wsSelectedBar" style="display:none;">
         <span id="wsSelectedTitle"></span>
         <button id="wsRatingBtn" class="ws-act-btn" type="button" style="display:none;"></button>
@@ -266,8 +266,9 @@
       <div id="wsQuickStrip">
         <button id="wsUndoBtn" class="ws-quick-btn" type="button" disabled title="تراجع عن آخر خطوة" data-i18n="ws.undo">↩ تراجع</button>
         <button id="wsRedoBtn" class="ws-quick-btn" type="button" disabled title="إعادة الخطوة" data-i18n="ws.redo">↪ إعادة</button>
-        <button id="wsMeterBtn" class="ws-quick-btn" type="button" aria-pressed="false" title="فاحص الجهد بين مربطين" data-i18n="ws.meter">📟 ملتيمتر</button>
-        <button id="wsDockCollapseBtn" class="ws-quick-btn" type="button" aria-expanded="true" title="طي/إظهار اللوحات" data-i18n="ws.collapse">⏬ طي اللوحات</button>
+        <button id="wsMeterBtn" class="ws-quick-btn" type="button" aria-pressed="false" title="فاحص الجهد بين مربطين" data-i18n="ws.meter">📟 قياس</button>
+        <button id="wsFocusToggleBtn" class="ws-quick-btn" type="button" aria-expanded="false" aria-controls="wsQuickFocusRow" title="زوايا التركيز على اللوحة" data-i18n="ws.views">🎯 زوايا</button>
+        <button id="wsDockCollapseBtn" class="ws-quick-btn" type="button" aria-expanded="true" title="طي/إظهار اللوحات" data-i18n="ws.collapse">⏬ طي</button>
       </div>
       <div id="wsToolsRow">
         <button class="dock-btn neutral active" data-ws-tool="interact" type="button" data-i18n="ws.tool_interact">👆 تشغيل</button>

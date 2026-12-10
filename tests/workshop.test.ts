@@ -15,7 +15,8 @@ import {
   getDriviaStaticAABBs,
   getIndustrialCabinetSpec,
   getMainsSupplySpec,
-  computeZoneFocusBox
+  computeZoneFocusBox,
+  computeSafeViewportCamera
 } from '../src/workshop/boardLayout.js';
 import { buildComponentAABBs, getComponentWorldPos } from '../src/workshop/workshopRouter.js';
 import { renderMultifilarSchematicSvg } from '../src/workshop/multifilarSchematicBuilder.js';
@@ -256,6 +257,16 @@ test('Parametric Board Layout, dynamic 1~/3~ mains supply, and Box3 zone framing
 
   assert.ok(dinBox.target[1] > fieldBox.target[1], 'DIN zone focus center Y must sit above field zone focus center Y');
   assert.ok(allBox.needH > dinBox.needH && allBox.needH > fieldBox.needH, 'Full board framing must span taller than single zone');
+
+  const unpaddedCam = computeSafeViewportCamera(allBox, { viewportW: 1280, viewportH: 800, aspect: 1.6, topPx: 0, bottomPx: 0 });
+  const hudCam = computeSafeViewportCamera(allBox, { viewportW: 1280, viewportH: 800, aspect: 1.6, topPx: 58, bottomPx: 162 });
+  assert.ok(hudCam.dist > unpaddedCam.dist, 'HUD safe insets must pull camera back so board fits clear band');
+  assert.ok(hudCam.target[1] < unpaddedCam.target[1], 'Taller bottom dock must shift camera target down so board lifts above dock');
+
+  const engInd = new FreeWorkshopEngine('three_400v');
+  engInd.loadPreset(TP_PRESETS[101], true);
+  const indBox = computeZoneFocusBox('all', engInd.getComponents(), getComponentWorldPos, getDeviceSpec, false, BOARD_LAYOUT);
+  assert.ok(indBox.needH >= 800 && indBox.target[1] > -20, 'Industrial framing box must keep motor + top enclosure balanced');
 });
 
 test('Lab Circuit Registry & Read-Only Dynamic Adapter cover all curriculum TPs cleanly', () => {
@@ -963,7 +974,16 @@ test('Trilingual i18n parity, Edu polish, SVG exporter branding, and Parallel UI
   }
   const idxHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   assert.equal(/Disjoncteur 406771/i.test(idxHtml), false, 'index.html must not leak Disjoncteur 406771');
-  assert.ok(idxHtml.includes('topMoreMenu') && idxHtml.includes('wsQuickStrip'), 'index.html missing redesigned HUD hooks');
+  assert.ok(
+    idxHtml.includes('topMoreMenu') && idxHtml.includes('wsQuickStrip') && idxHtml.includes('wsFocusToggleBtn'),
+    'index.html missing redesigned HUD hooks'
+  );
+  const wsCtrlSrc = fs.readFileSync(path.join(rootDir, 'src', 'workshop', 'workshopController.js'), 'utf8');
+  assert.ok(
+    wsCtrlSrc.includes("document.body.classList.add('workshop-active')") &&
+      wsCtrlSrc.includes("document.body.classList.remove('workshop-active')"),
+    'workshopController must apply and clean up body.workshop-active'
+  );
 
   const parallelSrc = fs.readFileSync(path.join(rootDir, 'parallel-app', 'src', 'ParallelApp.jsx'), 'utf8');
   assert.equal(/>legrand<\/span>/.test(parallelSrc), false, 'ParallelApp header must replace legrand with Sanaa 2');

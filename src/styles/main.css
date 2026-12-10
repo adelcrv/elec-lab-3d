@@ -146,25 +146,25 @@ canvas { display: block; touch-action: none; user-select: none; -webkit-user-sel
 #mnaReadout.danger { color: #fecaca; border-color: rgba(239, 68, 68, 0.75); background: rgba(127, 29, 29, 0.94); }
 
 #safetyAlertPill {
-  display: none; border-radius: 10px; padding: 8px 11px; font-size: 12px; font-weight: 700;
+  display: none; border-radius: 10px; padding: 6px 9px; font-size: 11.5px; font-weight: 700;
   color: #ffffff; background: rgba(153, 27, 27, 0.96); border: 1px solid rgba(254, 202, 202, 0.55);
   backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-  flex-direction: column; gap: 6px; line-height: 1.4;
+  flex-direction: column; gap: 5px; line-height: 1.35;
 }
 #safetyAlertPill.visible { display: flex; }
 #safetyAlertPill.warn { background: rgba(146, 64, 14, 0.96); border-color: rgba(253, 230, 138, 0.55); }
 #safetyAlertPill.info { background: rgba(14, 116, 144, 0.96); border-color: rgba(125, 211, 252, 0.6); }
 .ws-term-chip.jbox-safe { border-color: rgba(52, 211, 153, 0.72); background: rgba(6, 78, 59, 0.9); color: #ecfdf5; }
-.alert-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.alert-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
 .alert-close-btn {
-  border: none; border-radius: 8px; min-width: var(--touch-min); min-height: var(--touch-min); padding: 4px 8px;
-  background: rgba(0,0,0,0.35); color: #ffffff; font-size: 13px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+  border: none; border-radius: 8px; min-width: 34px; min-height: 34px; padding: 3px 7px;
+  background: rgba(0,0,0,0.35); color: #ffffff; font-size: 12.5px; font-weight: 800; cursor: pointer; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.alert-actions-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.alert-actions-row { display: flex; flex-wrap: wrap; gap: 5px; }
 .alert-cta-btn {
-  border: 1px solid rgba(255,255,255,0.42); border-radius: 8px; padding: 6px 12px; min-height: var(--touch-min);
-  background: rgba(15, 23, 42, 0.9); color: #f8fafc; font-size: 12px; font-weight: 800; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.42); border-radius: 8px; padding: 5px 10px; min-height: 36px;
+  background: rgba(15, 23, 42, 0.9); color: #f8fafc; font-size: 11.5px; font-weight: 800; cursor: pointer;
 }
 .alert-cta-btn.primary { background: var(--accent-blue); border-color: #7dd3fc; color: #ffffff; }
 #wsLiveGuide {
@@ -463,21 +463,22 @@ body.hud-clean-mode #flowOverlayCard {
 .ws-act-btn.danger { background: var(--accent-danger); }
 
 #workshopDock {
-  width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 6px;
+  width: 100%; max-width: 580px; display: flex; flex-direction: column; gap: 4px;
 }
+#workshopDock[data-focus-open="0"] #wsQuickFocusRow,
 #workshopDock[data-collapsed="1"] #wsQuickFocusRow,
 #workshopDock[data-collapsed="1"] #wsWireBox,
 #workshopDock[data-collapsed="1"] #wsCatalogBox {
   display: none !important;
 }
 #wsQuickStrip {
-  width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+  width: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
 }
 .ws-quick-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  min-height: var(--touch-min); padding: 4px 6px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  min-height: 36px; padding: 3px 4px; border-radius: 9px;
   border: 1px solid var(--border-subtle); background: var(--bg-surface);
-  color: #f8fafc; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  color: #f8fafc; font-size: 11px; font-weight: 700; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ws-quick-btn.active { background: var(--accent-blue); border-color: #7dd3fc; color: #ffffff; }
@@ -537,28 +538,29 @@ body.hud-clean-mode #flowOverlayCard {
 .ws-lib-title { font-size: 11.5px; font-weight: 800; color: #ffffff; }
 .ws-lib-desc { font-size: 10.5px; color: #cbd5e1; line-height: 1.25; }
 #wsQuickFocusRow {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; width: 100%;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; width: 100%;
 }
-#wsQuickFocusRow .focus-chip { min-height: 40px; font-size: 11.5px; padding: 4px; }
+#wsQuickFocusRow .focus-chip { min-height: 36px; font-size: 11px; padding: 3px; }
 #wsToolsRow {
-  width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+  width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
   background: var(--bg-surface); border: 1px solid var(--border-subtle);
-  border-radius: 13px; padding: 5px;
+  border-radius: 12px; padding: 4px;
 }
 #wsToolsRow .dock-btn {
-  min-height: var(--touch-min); min-width: var(--touch-min); font-size: 12px; border: 2px solid transparent;
+  min-height: 42px; min-width: var(--touch-min); font-size: 11.5px; border: 2px solid transparent;
 }
 #wsToolsRow .dock-btn.active {
   background: var(--accent-blue); border-color: #7dd3fc; box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
 }
 #bottomDock.has-asm-panel #focusRow { display: none; }
-@media (max-width: 1023px) {
+@media (max-width: 859px) {
   #bottomDock.has-open-panel #focusRow { display: none; }
   body.ws-panel-open #wsQuickFocusRow { display: none; }
-  #drawer.open { max-height: 31dvh; padding: 8px 10px; gap: 7px; }
-  #wsWireBox, #wsCatalogBox { max-height: 24dvh; padding: 6px 8px; gap: 5px; }
+  #drawer.open { max-height: 25dvh; padding: 7px 9px; gap: 6px; }
+  #wsWireBox, #wsCatalogBox { max-height: 21dvh; padding: 4px 7px; gap: 3px; }
+  #flowOverlayCard { max-height: min(42dvh, 320px); padding: 8px 10px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 859px) {
   #wsWireHint { display: none !important; }
   #wsIndBar,
   #wsWireColorsRow,
@@ -578,7 +580,7 @@ body.hud-clean-mode #flowOverlayCard {
     display: none;
   }
   .ws-wire-chip, .ws-mini-chip, .ws-cat-tab, .ws-term-chip {
-    min-height: 34px; padding: 3px 8px; font-size: 11px;
+    min-height: 30px; padding: 2px 7px; font-size: 10.5px;
   }
   .ws-lib-card { width: 126px; min-height: 44px; padding: 5px 8px; }
   .ws-lib-desc { display: none; }
@@ -610,34 +612,37 @@ body.hud-clean-mode #flowOverlayCard {
   .top-pill, #resetCamBtn { padding: 6px 9px; font-size: 11.5px; }
   #wsToolsRow .dock-btn { font-size: 11px; padding: 4px 3px; }
 }
-@media (min-width: 1024px) {
+@media (min-width: 860px) {
   #drawer.open {
     position: fixed;
-    bottom: 132px;
-    inset-inline-start: 12px;
-    width: min(320px, 25vw);
-    max-height: min(500px, calc(100dvh - 220px));
+    bottom: 116px;
+    inset-inline-start: 10px;
+    width: clamp(232px, 23vw, 310px);
+    max-height: min(480px, calc(100dvh - 210px));
     z-index: calc(var(--z-hud) + 1);
   }
   #wsWireBox,
   #wsCatalogBox {
     position: fixed;
-    top: 60px;
-    inset-inline-end: 12px;
-    width: min(308px, 24vw);
-    max-height: calc(100dvh - 180px);
+    top: 58px;
+    inset-inline-end: 10px;
+    width: clamp(232px, 23vw, 296px);
+    max-height: calc(100dvh - 166px);
     overflow-y: auto;
     z-index: calc(var(--z-hud) - 1);
   }
   #wsSelectedBar {
     position: fixed;
-    bottom: 80px;
-    inset-inline-end: 12px;
-    width: min(308px, 24vw);
+    bottom: 76px;
+    inset-inline-end: 10px;
+    width: clamp(232px, 23vw, 296px);
     z-index: calc(var(--z-hud) - 1);
   }
   #workshopDock {
-    max-width: min(560px, calc(100vw - 660px));
+    max-width: min(520px, calc(100vw - 2 * clamp(248px, 24.5vw, 324px)));
+  }
+  #flowOverlayCard {
+    width: clamp(244px, 23.5vw, 320px);
   }
   #wsWireColorsRow,
   #wsWireRouteRow,
@@ -648,10 +653,25 @@ body.hud-clean-mode #flowOverlayCard {
     overflow-x: visible;
   }
   .ws-lib-card {
+    width: 100%;
+  }
+  body.workshop-active #statusStack {
+    max-width: min(296px, 29vw);
+  }
+}
+@media (min-width: 860px) and (max-width: 1179px) {
+  .top-pill, #resetCamBtn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+    min-height: 40px;
+  }
+}
+@media (min-width: 1180px) {
+  .ws-lib-card {
     width: calc(50% - 3px);
   }
   body.workshop-active #statusStack {
-    max-width: min(360px, 29vw);
+    max-width: min(352px, 27.5vw);
   }
 }
 @media (max-height: 460px) {
@@ -819,13 +839,14 @@ a.parallel-launch-btn {
 #wsTpBanner {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 6px 9px;
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.94);
   border: 1px solid rgba(16, 185, 129, 0.45);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  max-width: min(94vw, 430px);
+  width: 100%;
+  max-width: 100%;
   pointer-events: auto;
 }
 
@@ -849,12 +870,12 @@ a.parallel-launch-btn {
   border: 1px solid rgba(148, 163, 184, 0.45);
   color: #f8fafc;
   border-radius: 8px;
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  font-size: 13px;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 12.5px;
   font-weight: 800;
   cursor: pointer;
-  padding: 4px;
+  padding: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -898,7 +919,7 @@ a.parallel-launch-btn {
 }
 
 #wsTpBanner[data-collapsed="1"] .ws-tp-actions .ws-tp-btn:not(.primary) {
-  display: none;
+  display: none !important;
 }
 
 #wsTpBanner[data-collapsed="1"] .ws-tp-actions .ws-tp-btn.primary {
@@ -915,30 +936,30 @@ a.parallel-launch-btn {
 }
 
 .ws-tp-goal {
-  font-size: 12px;
-  line-height: 1.48;
+  font-size: 11.5px;
+  line-height: 1.4;
   color: #e2e8f0;
 }
 
 .ws-tp-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 5px;
+  margin-top: 2px;
 }
 
 .ws-tp-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: var(--touch-min);
-  padding: 6px 12px;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 9px;
   border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.35);
   background: rgba(30, 41, 59, 0.94);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
   text-decoration: none;
@@ -1867,8 +1888,8 @@ a.parallel-launch-btn {
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x;
   max-width: 100%;
-  gap: 5px;
-  padding: 4px 6px;
+  gap: 4px;
+  padding: 3px 5px;
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.9);
   border: 1px solid rgba(245, 158, 11, 0.45);
@@ -1880,13 +1901,13 @@ a.parallel-launch-btn {
   flex-shrink: 0;
   white-space: nowrap;
   border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 8px;
+  border-radius: 7px;
   background: rgba(30, 41, 59, 0.9);
   color: #e2e8f0;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  min-height: 38px;
-  padding: 4px 9px;
+  min-height: 30px;
+  padding: 3px 6px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }

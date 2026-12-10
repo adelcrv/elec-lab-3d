@@ -11,7 +11,7 @@ import {
   WORKSHOP_CATALOG
 } from './workshopTypes.js';
 import { getDeviceCapabilities, getDeviceSpec } from './deviceRegistry.js';
-import { BOARD_LAYOUT, computeZoneFocusBox } from './boardLayout.js';
+import { BOARD_LAYOUT, computeZoneFocusBox, computeSafeViewportCamera, measureHudSafeInsets } from './boardLayout.js';
 import { createMultifilarExportModal } from './multifilarExportModal.js';
 import { getActiveStandard } from '../standards/electricalStandards.js';
 import { t as i18n } from '../i18n/translations.js';
@@ -91,11 +91,26 @@ export function createWorkshopController({
   let wsMeterTermIdA = null;
   let wsMeterTermIdB = null;
   let wsDockCollapsed = false;
+  let wsFocusOpen = false;
+  let currentWsFocusView = 'all';
+  let wsUserOrbited = false;
   let wsCamAnimActive = false;
   const wsCamTarget = new THREE.Vector3();
   const wsCamPos = new THREE.Vector3();
+  const wsDragStartCamPos = new THREE.Vector3();
+  const wsDragStartTarget = new THREE.Vector3();
   const WS_CAM_DIR = new THREE.Vector3(0.95, 0.08, 0.22).normalize();
-  controls.addEventListener('start', () => { wsCamAnimActive = false; });
+  controls.addEventListener('start', () => {
+    wsCamAnimActive = false;
+    wsDragStartCamPos.copy(camera.position);
+    wsDragStartTarget.copy(controls.target);
+  });
+  controls.addEventListener('end', () => {
+    if (!isActive || wsCamAnimActive) return;
+    if (camera.position.distanceTo(wsDragStartCamPos) > 10 || controls.target.distanceTo(wsDragStartTarget) > 6) {
+      wsUserOrbited = true;
+    }
+  });
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -158,11 +173,12 @@ export function createWorkshopController({
   const wsRedoBtn = document.getElementById('wsRedoBtn');
   const wsMeterBtn = document.getElementById('wsMeterBtn');
   const wsDockCollapseBtn = document.getElementById('wsDockCollapseBtn');
+  const wsFocusToggleBtn = document.getElementById('wsFocusToggleBtn');
   const meterCardEl = document.getElementById('meterCard');
   const meterLcdEl = document.getElementById('meterLcd');
   const meterPairLabelEl = document.getElementById('meterPairLabel');
   const meterHintEl = document.getElementById('meterHint');
-  let tpBannerCollapsed = typeof window !== 'undefined' && window.innerWidth <= 560;
+  let tpBannerCollapsed = typeof window !== 'undefined' && (window.innerWidth < 1120 || window.innerHeight <= 760);
 
   const lampStatusEl = document.getElementById('lampStatus');
   const mnaReadoutEl = document.getElementById('mnaReadout');
@@ -243,12 +259,21 @@ export function createWorkshopController({
     }
   }
 
+  function syncFocusToggleUI() {
+    if (wsDockEl) wsDockEl.dataset.focusOpen = wsFocusOpen ? '1' : '0';
+    if (wsFocusToggleBtn) {
+      wsFocusToggleBtn.classList.toggle('active', wsFocusOpen);
+      wsFocusToggleBtn.setAttribute('aria-expanded', wsFocusOpen ? 'true' : 'false');
+    }
+  }
+
   function syncDockCollapseUI() {
     if (wsDockEl) wsDockEl.dataset.collapsed = wsDockCollapsed ? '1' : '0';
     if (wsDockCollapseBtn) {
       wsDockCollapseBtn.setAttribute('aria-expanded', wsDockCollapsed ? 'false' : 'true');
       wsDockCollapseBtn.textContent = i18n(wsDockCollapsed ? 'ws.expand' : 'ws.collapse');
     }
+    syncFocusToggleUI();
     if (typeof document !== 'undefined') {
       const hasTray = isActive && !wsDockCollapsed && (toolMode === 'wire' || (toolMode === 'place' && catalogOpen));
       document.body.classList.toggle('ws-panel-open', hasTray);
@@ -257,6 +282,7 @@ export function createWorkshopController({
 
   function setDockCollapsed(collapsed, { syncBanner = true } = {}) {
     wsDockCollapsed = Boolean(collapsed);
+    if (wsDockCollapsed) wsFocusOpen = false;
     syncDockCollapseUI();
     if (syncBanner && !wsDockCollapsed && typeof window !== 'undefined' && (window.innerWidth <= 560 || window.innerHeight <= 740)) {
       tpBannerCollapsed = true;
@@ -271,6 +297,9 @@ export function createWorkshopController({
       setDockCollapsed(true, { syncBanner: false });
     }
     renderLiveGuide();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => { if (isActive && !wsUserOrbited) setWorkshopFocus(currentWsFocusView, false, { preserveOrbit: true }); });
+    }
   });
 
   function renderTpBanner() {
@@ -404,6 +433,18 @@ export function createWorkshopController({
   wsDockCollapseBtn?.addEventListener('click', () => {
     setDockCollapsed(!wsDockCollapsed);
     renderLiveGuide();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => { if (isActive && !wsUserOrbited) setWorkshopFocus(currentWsFocusView, false, { preserveOrbit: true }); });
+    }
+    playSnapClip();
+  });
+  wsFocusToggleBtn?.addEventListener('click', () => {
+    wsFocusOpen = !wsFocusOpen;
+    if (wsFocusOpen && wsDockCollapsed) setDockCollapsed(false, { syncBanner: false });
+    syncFocusToggleUI();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => { if (isActive && !wsUserOrbited) setWorkshopFocus(currentWsFocusView, false, { preserveOrbit: true }); });
+    }
     playSnapClip();
   });
 
@@ -451,7 +492,10 @@ export function createWorkshopController({
     markRenderDirty(900);
   }
 
-  function setWorkshopFocus(view, immediate = false) {
+  function setWorkshopFocus(view, immediate = false, { preserveOrbit = false } = {}) {
+    const resolvedView = view === 'rear' ? currentWsFocusView : view;
+    if (view !== 'rear') currentWsFocusView = view;
+    if (!preserveOrbit) wsUserOrbited = false;
     if (wsQuickFocusRow) {
       wsQuickFocusRow.querySelectorAll('[data-ws-view]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.wsView === view);
@@ -464,25 +508,31 @@ export function createWorkshopController({
     if (Math.abs(rigPivot.rotation.y) > Math.PI / 2) {
       toggleBoardFlip(false);
     }
-    const vFov = THREE.MathUtils.degToRad(camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+    const vw = renderer.domElement.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+    const vh = renderer.domElement.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800);
+    const isMobileLand = vw > vh && vh < 560;
     const isPortrait = camera.aspect < 0.78;
-    const isMobileLand = renderer.domElement.clientWidth > renderer.domElement.clientHeight && innerHeight < 560;
-    const pad = isMobileLand ? 1.48 : isPortrait ? 1.15 : 1.04;
+    const pad = isMobileLand ? 1.32 : isPortrait ? 1.08 : 1.04;
     const focusBox = computeZoneFocusBox(
-      view,
+      resolvedView,
       engine?.getComponents?.() ?? [],
       (c, all) => getComponentWorldPos(c, all, engine?.getEnclosureMode?.() ?? null),
       getDeviceSpec,
       isMobileLand,
       BOARD_LAYOUT
     );
-    const target = new THREE.Vector3(...focusBox.target);
-    const needH = focusBox.needH * pad;
-    const needW = focusBox.needW * pad;
-    const dist = Math.max((needH / 2) / Math.tan(vFov / 2), (needW / 2) / Math.tan(hFov / 2));
-    wsCamTarget.copy(target);
-    wsCamPos.copy(target).addScaledVector(WS_CAM_DIR, dist);
+    const insets = measureHudSafeInsets({ workshopActive: true, viewportW: vw, viewportH: vh });
+    const framed = computeSafeViewportCamera(focusBox, {
+      vFovDeg: camera.fov,
+      aspect: camera.aspect,
+      viewportW: vw,
+      viewportH: vh,
+      ...insets,
+      pad,
+      camDir: [WS_CAM_DIR.x, WS_CAM_DIR.y, WS_CAM_DIR.z]
+    });
+    wsCamTarget.set(...framed.target);
+    wsCamPos.set(...framed.position);
     if (immediate) {
       wsCamAnimActive = false;
       controls.target.copy(wsCamTarget);
@@ -1179,10 +1229,11 @@ export function createWorkshopController({
       }
       if (wsDockCollapsed) {
         setDockCollapsed(false);
-      } else if (typeof window !== 'undefined' && (window.innerWidth <= 560 || window.innerHeight <= 740)) {
+      } else if (typeof window !== 'undefined' && (window.innerWidth < 1120 || window.innerHeight <= 760)) {
         tpBannerCollapsed = true;
         syncTpBannerCollapseUI();
       }
+      if (next === 'wire' || next === 'place') wsFocusOpen = false;
     }
     if (wsToolsRow) {
       wsToolsRow.querySelectorAll('[data-ws-tool]').forEach((btn) => {
@@ -1196,6 +1247,11 @@ export function createWorkshopController({
     renderWireBar();
     renderLiveGuide();
     rebuildVisuals();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (isActive && !wsUserOrbited) setWorkshopFocus(currentWsFocusView, false, { preserveOrbit: true });
+      });
+    }
   }
 
   // Bind UI buttons once
@@ -1483,8 +1539,8 @@ export function createWorkshopController({
     renderTpBanner();
     setToolMode('place');
     setCoverOpen(true, true);
-    setWorkshopFocus('all', true);
     rebuildVisuals();
+    setWorkshopFocus('all', true);
     showToast('🏭 العلبة الصناعية الحرة IP65 جاهزة (400V 3~) — ركّب الكونتاكتور والمرحل والمحرك!', null, 4200);
   }
 
@@ -1514,20 +1570,19 @@ export function createWorkshopController({
     wireDraftVias = [];
     wireHoverTarget = null;
     selectedWireId = null;
+    toastText = '';
+    toastActions = null;
+    toastUntil = 0;
     if (sceneHandle) sceneHandle.setWireXray(wireXray);
     engine.loadPreset(preset, tpShowingSolution);
+    renderTpBanner();
     setToolMode(tpShowingSolution ? 'interact' : 'wire');
     setCoverOpen(preset.section === 'industrial' ? !tpShowingSolution : true, true);
-    setWorkshopFocus('all', true);
-    renderTpBanner();
     rebuildVisuals();
-    showToast(
-      tpShowingSolution
-        ? `👁️ تم تحميل الحل النموذجي لـ ${preset.code} — جرّب التشغيل الآن!`
-        : `🎯 ${preset.code}: القطع جاهزة على اللوحة — ابدأ بتوصيل الأسلاك!`,
-      null,
-      4600
-    );
+    setWorkshopFocus('all', true);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => { if (isActive && !wsUserOrbited) setWorkshopFocus('all', true); });
+    }
     return true;
   }
 
@@ -2421,7 +2476,11 @@ export function createWorkshopController({
         wsBoardBtn.classList.toggle('active', !vis);
       }
       syncCoverBtnUI();
-      if (wsLiveGuideEl) wsLiveGuideEl.style.display = 'block';
+      if (typeof document !== 'undefined') document.body.classList.add('workshop-active');
+      wsFocusOpen = false;
+      wsUserOrbited = false;
+      currentWsFocusView = 'all';
+      tpBannerCollapsed = typeof window !== 'undefined' && (window.innerWidth < 1120 || window.innerHeight <= 760);
       lastAlertKey = '';
       updateLockUI();
       updateFlipUI();
@@ -2438,13 +2497,18 @@ export function createWorkshopController({
       syncTelemetryUI(engine.getTelemetry());
       syncHistoryButtons();
       openOnboarding(false);
+      setWorkshopFocus('all', true);
       markShadowDirty(0);
       markRenderDirty(700);
     },
     deactivate() {
       setMeterMode(false);
       isActive = false;
-      if (typeof document !== 'undefined') document.body.classList.remove('ws-panel-open');
+      wsFocusOpen = false;
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('ws-panel-open');
+        document.body.classList.remove('workshop-active');
+      }
       userLockOverride = null;
       wsCamAnimActive = false;
       activePointers.clear();
@@ -2549,6 +2613,9 @@ export function createWorkshopController({
       setMainsHum(Boolean(telemetry.motorRunning && !telemetry.isTripped));
       syncTelemetryUI(telemetry);
       return { ...visState, animMoving: Boolean(visState?.animMoving || wsCamAnimActive) };
+    },
+    onViewportResize() {
+      if (isActive && !wsUserOrbited) setWorkshopFocus(currentWsFocusView, true, { preserveOrbit: true });
     },
     onPointerDown,
     onPointerMove,

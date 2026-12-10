@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ElectricalSimulationEngine } from '../core-js/engine/simulationEngine.js';
-import { BOARD_LAYOUT } from '../workshop/boardLayout.js';
+import {
+  BOARD_LAYOUT,
+  computeSafeViewportCamera,
+  measureHudSafeInsets
+} from '../workshop/boardLayout.js';
 import {
   LAB_CIRCUIT_REGISTRY,
   LAB_COMMON_PROBES,
@@ -375,28 +379,43 @@ export async function startApp() {
     let camAnimActive = false;
     const camAnimTarget = new THREE.Vector3();
     const camAnimPos = new THREE.Vector3();
+    const labDragStartCamPos = new THREE.Vector3();
+    const labDragStartTarget = new THREE.Vector3();
     controls.addEventListener('start', () => {
       camAnimActive = false;
-      userOrbited = true;
+      labDragStartCamPos.copy(camera.position);
+      labDragStartTarget.copy(controls.target);
+    });
+    controls.addEventListener('end', () => {
+      if (camAnimActive || document.body.classList.contains('workshop-active')) return;
+      if (camera.position.distanceTo(labDragStartCamPos) > 10 || controls.target.distanceTo(labDragStartTarget) > 6) {
+        userOrbited = true;
+      }
     });
 
     const focusChips = [...document.querySelectorAll('.focus-chip')];
-    function setFocusZone(zone, secId = activeSectionId, immediate = false) {
+    function setFocusZone(zone, secId = activeSectionId, immediate = false, { preserveOrbit = false } = {}) {
       currentFocusZone = zone;
-      userOrbited = false;
-      const vFov = THREE.MathUtils.degToRad(camera.fov);
-      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+      if (!preserveOrbit) userOrbited = false;
+      const vw = renderer.domElement.clientWidth || innerWidth || 1280;
+      const vh = renderer.domElement.clientHeight || innerHeight || 800;
       const isPortrait = camera.aspect < 0.78;
       const isMobileLand = isMobileTouch && camera.aspect > 1.25 && innerHeight < 560;
-      const pad = isMobileLand ? 1.48 : isPortrait ? 1.15 : 1.04;
+      const pad = isMobileLand ? 1.32 : isPortrait ? 1.08 : 1.04;
       const cfg = getLabCircuitConfig(secId);
       const framing = cfg.getFocusFraming(zone, isMobileLand);
-      const target = new THREE.Vector3(...framing.target);
-      const needH = framing.needH * pad;
-      const needW = framing.needW * pad;
-      const dist = Math.max((needH / 2) / Math.tan(vFov / 2), (needW / 2) / Math.tan(hFov / 2));
-      camAnimTarget.copy(target);
-      camAnimPos.copy(target).addScaledVector(CAM_DIR, dist);
+      const insets = measureHudSafeInsets({ workshopActive: false, viewportW: vw, viewportH: vh });
+      const framed = computeSafeViewportCamera(framing, {
+        vFovDeg: camera.fov,
+        aspect: camera.aspect,
+        viewportW: vw,
+        viewportH: vh,
+        ...insets,
+        pad,
+        camDir: [CAM_DIR.x, CAM_DIR.y, CAM_DIR.z]
+      });
+      camAnimTarget.set(...framed.target);
+      camAnimPos.set(...framed.position);
       focusChips.forEach((btn) => btn.classList.toggle('active', btn.dataset.zone === zone));
       if (immediate) {
         camAnimActive = false;
@@ -455,11 +474,29 @@ export async function startApp() {
       bottomDockEl.classList.toggle('has-open-panel', hasDrawer || hasAsm);
       bottomDockEl.classList.toggle('has-asm-panel', hasAsm);
     };
-    drawerToggleBtn.addEventListener('click', () => {
-      const open = drawer.classList.toggle('open');
+    const setLabDrawerOpen = (nextOpen) => {
+      const open = Boolean(nextOpen);
+      if (open && innerWidth < 860 && typeof protectionFlowchart !== 'undefined' && protectionFlowchart.isOpen()) {
+        protectionFlowchart.setOpen(false);
+        flowChartBtnEl?.classList.remove('active');
+        flowChartBtnEl?.setAttribute('aria-pressed', 'false');
+        flowChartBtnEl?.setAttribute('aria-checked', 'false');
+        syncTopMoreIndicator?.();
+      }
+      drawer.classList.toggle('open', open);
       drawerToggleBtn.classList.toggle('active', open);
       drawerToggleBtn.textContent = i18n(open ? 'ui.tools_close' : 'ui.tools_open');
       syncDockPanelClass();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (!userOrbited && !document.body.classList.contains('workshop-active')) {
+            setFocusZone(currentFocusZone, activeSectionId, false, { preserveOrbit: true });
+          }
+        });
+      }
+    };
+    drawerToggleBtn.addEventListener('click', () => {
+      setLabDrawerOpen(!drawer.classList.contains('open'));
     });
 
     // نظام المفك المتحرك وأزرار البراغي (مع التحقق الفيزيائي من إمكانية الوصول الخلفي)
@@ -1355,8 +1392,6 @@ export async function startApp() {
         workshopCtrl.clearGuidedTp();
         if (targetEnclosureMode === 'industrial') {
           workshopCtrl.enterFreeIndustrialCabinet();
-        } else {
-          setFocusZone('all', activeSectionId, false);
         }
       }
       syncTopMoreIndicator();
@@ -1808,6 +1843,10 @@ export async function startApp() {
     function toggleFlowChartView() {
       if (workshopCtrl.isActive()) return;
       const flowCardEl = document.getElementById('flowOverlayCard');
+      const willOpen = !protectionFlowchart.isOpen();
+      if (willOpen && innerWidth < 860 && drawer.classList.contains('open')) {
+        setLabDrawerOpen(false);
+      }
       let next = false;
       animatePanelTransition(flowCardEl, () => {
         next = protectionFlowchart.toggle();
@@ -1883,9 +1922,7 @@ export async function startApp() {
           return;
         }
         if (drawer.classList.contains('open')) {
-          drawer.classList.remove('open');
-          drawerToggleBtn.classList.remove('active');
-          drawerToggleBtn.textContent = i18n('ui.tools_open');
+          setLabDrawerOpen(false);
           return;
         }
         if (protectionFlowchart.isOpen()) {
@@ -2124,10 +2161,7 @@ export async function startApp() {
       if (wasMovedWago && e) {
         downPos = null;
         if (!drawer.classList.contains('open')) {
-          drawer.classList.add('open');
-          drawerToggleBtn.classList.add('active');
-          drawerToggleBtn.textContent = i18n('ui.tools_close');
-          syncDockPanelClass();
+          setLabDrawerOpen(true);
         }
       }
     }
@@ -2183,10 +2217,7 @@ export async function startApp() {
         else if (hit?.type === 'wago') {
           selectWago(hit.wago);
           if (!drawer.classList.contains('open')) {
-            drawer.classList.add('open');
-            drawerToggleBtn.classList.add('active');
-            drawerToggleBtn.textContent = i18n('ui.tools_close');
-            syncDockPanelClass();
+            setLabDrawerOpen(true);
           }
         } else if (hit?.type === 'junctionBox') toggleBoxLid();
         else if (hit?.type === 'probe') {
@@ -2221,7 +2252,11 @@ export async function startApp() {
       renderer.setSize(innerWidth, innerHeight);
       pinLabels.resize(innerWidth, innerHeight);
       positionFlowCardSafely();
-      if (!userOrbited) setFocusZone(currentFocusZone, activeSectionId, true);
+      if (workshopCtrl.isActive()) {
+        workshopCtrl.onViewportResize?.();
+      } else if (!userOrbited) {
+        setFocusZone(currentFocusZone, activeSectionId, true, { preserveOrbit: true });
+      }
       markRenderDirty(300);
     });
     addEventListener('orientationchange', () => {
@@ -2231,7 +2266,11 @@ export async function startApp() {
         applyRendererPixelRatio();
         renderer.setSize(innerWidth, innerHeight);
         pinLabels.resize(innerWidth, innerHeight);
-        fitCameraToScene(activeSectionId);
+        if (workshopCtrl.isActive()) {
+          workshopCtrl.onViewportResize?.();
+        } else {
+          fitCameraToScene(activeSectionId);
+        }
         markRenderDirty(400);
       }, 120);
     });
