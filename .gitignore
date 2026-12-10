@@ -31,3 +31,4 @@ capacitor/android/keystore.properties
 *.jks
 *.keystore
 *.apk
+!releases/*.apk
