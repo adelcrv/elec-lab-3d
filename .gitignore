@@ -25,3 +25,9 @@ mobile/
 capacitor/node_modules/
 capacitor/www/
 capacitor/*.png
+
+# Android release keystore, signing properties & local build APKs
+capacitor/android/keystore.properties
+*.jks
+*.keystore
+*.apk

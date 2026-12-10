@@ -1,4 +1,4 @@
-package com.eleclab3d.webview;
+package dz.mfep.sanaa2.eleclab;
 
 import android.graphics.Color;
 import android.os.Build;
