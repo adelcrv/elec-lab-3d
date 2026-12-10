@@ -249,6 +249,10 @@ export function createWorkshopController({
       wsDockCollapseBtn.setAttribute('aria-expanded', wsDockCollapsed ? 'false' : 'true');
       wsDockCollapseBtn.textContent = i18n(wsDockCollapsed ? 'ws.expand' : 'ws.collapse');
     }
+    if (typeof document !== 'undefined') {
+      const hasTray = isActive && !wsDockCollapsed && (toolMode === 'wire' || (toolMode === 'place' && catalogOpen));
+      document.body.classList.toggle('ws-panel-open', hasTray);
+    }
   }
 
   function setDockCollapsed(collapsed, { syncBanner = true } = {}) {
@@ -406,27 +410,25 @@ export function createWorkshopController({
   function renderLiveGuide() {
     if (!wsLiveGuideEl) return;
     const hideForMobileTp = Boolean(activeTpId && !tpBannerCollapsed && typeof window !== 'undefined' && window.innerWidth <= 760);
-    wsLiveGuideEl.style.display = isActive && !hideForMobileTp ? 'block' : 'none';
-    if (!isActive || hideForMobileTp) return;
     const selTerm = selectedTerminalId ? engine.getTerminalById(selectedTerminalId) : null;
     const selWire = selectedWireId ? engine.getWires().find((w) => w.id === selectedWireId) : null;
+    const showActiveGuide = Boolean(
+      isActive &&
+        !hideForMobileTp &&
+        (movingCompId ||
+          (toolMode === 'wire' && selTerm) ||
+          toolMode === 'screwdriver')
+    );
+    wsLiveGuideEl.style.display = showActiveGuide ? 'block' : 'none';
+    if (!showActiveGuide) return;
     if (movingCompId) {
       wsLiveGuideEl.textContent = '📍 اضغط على أي مربع أخضر على اللوحة لنقل القطعة إليه.';
-    } else if (toolMode === 'place') {
-      const def = getCatalogItem(placingKind);
-      wsLiveGuideEl.textContent = `➕ اختر موضعاً أخضر لتركيب: ${def?.shortAr ?? 'القطعة'}، أو بدّل القطعة من الأسفل.`;
-    } else if (toolMode === 'wire') {
-      wsLiveGuideEl.textContent = selWire
-        ? `✏️ اسحب النقاط الزرقاء لتحريك الممر مباشرة، أو استخدم أزرار التعديل بالأسفل (${selWire.diameterMm2}mm²).`
-        : selTerm
-          ? manualRouteMode
-            ? `📍 الرسم اليدوي: المس اللوحة لوضع نقطة [${wireDraftVias.length}] ثم المس المربط الثاني.`
-            : `🔌 اختر المربط الثاني (أو المس القطعة الهدف) لإكمال التوصيل النظيف مع (${selTerm.label}).`
-          : '🔌 المس المربط الأول ثم الثاني للتوصيل التلقائي النظيف، أو المس أي سلك لتعديل مساره.';
+    } else if (toolMode === 'wire' && selTerm) {
+      wsLiveGuideEl.textContent = manualRouteMode
+        ? `📍 الرسم اليدوي: المس اللوحة لوضع نقطة [${wireDraftVias.length}] ثم المربط الثاني.`
+        : `🔌 اختر المربط الثاني (أو القطعة الهدف) لإكمال السلك من (${selTerm.label}).`;
     } else if (toolMode === 'screwdriver') {
       wsLiveGuideEl.textContent = '🪛 اضغط على أي مربط برغي واسحب يميناً للشد أو يساراً للفك.';
-    } else {
-      wsLiveGuideEl.textContent = '👆 اضغط على ذراع القاطع أو المفتاح للتجربة، أو اختر [➕ القطع] و[🔌 تسليك] لبناء الدارة.';
     }
   }
 
@@ -836,18 +838,18 @@ export function createWorkshopController({
 
     if (wsWireHint) {
       wsWireHint.textContent = pickComp
-        ? `مرابط (${pickComp.label}) — اضغط على المربط المطلوب:`
+        ? `مرابط (${pickComp.label}) — اختر المربط:`
         : selWire
-          ? `تعديل السلك (\u2066${selWire.diameterMm2}mm²\u2069) — اسحب أي نقطة زرقاء على السلك أو بدّل الممر`
+          ? `تعديل السلك (\u2066${selWire.diameterMm2}mm²\u2069)`
           : selTerm
             ? manualRouteMode
               ? wireHoverTarget?.kind === 'terminal'
-                ? `إلى: ${wireHoverTarget.term.label} — اضغط للتوصيل!`
-                : `رسم يدوي من (${selTerm.label}) — المس اللوحة لإضافة نقطة [${wireDraftVias.length}] ثم المربط الثاني`
+                ? `إلى: ${wireHoverTarget.term.label}`
+                : `رسم يدوي من (${selTerm.label}) [${wireDraftVias.length}]`
               : wireHoverTarget?.kind === 'terminal'
-                ? `إلى: ${wireHoverTarget.term.label} — اضغط للتوصيل!`
-                : `من (${selTerm.label}) ← اختر المربط الثاني أو القطعة الهدف`
-            : 'المس مربطين للتوصيل، أو المس أي قطعة لاختيار مرابطها، وحرّك اللوحة بحرية';
+                ? `إلى: ${wireHoverTarget.term.label}`
+                : `من (${selTerm.label}) ← اختر المربط الثاني`
+            : '';
     }
 
     if (wsWireTermsRow) {
@@ -1188,6 +1190,7 @@ export function createWorkshopController({
       });
     }
     updateLockUI();
+    syncDockCollapseUI();
     renderSelectedCompBar();
     renderCatalogBar();
     renderWireBar();
@@ -2441,6 +2444,7 @@ export function createWorkshopController({
     deactivate() {
       setMeterMode(false);
       isActive = false;
+      if (typeof document !== 'undefined') document.body.classList.remove('ws-panel-open');
       userLockOverride = null;
       wsCamAnimActive = false;
       activePointers.clear();

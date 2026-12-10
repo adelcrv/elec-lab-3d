@@ -447,10 +447,19 @@ export async function startApp() {
 
     const drawer = document.getElementById('drawer');
     const drawerToggleBtn = document.getElementById('drawerToggleBtn');
+    const bottomDockEl = document.getElementById('bottomDock');
+    const syncDockPanelClass = () => {
+      if (!bottomDockEl) return;
+      const hasDrawer = drawer.classList.contains('open');
+      const hasAsm = Boolean(assemblyBarEl && assemblyBarEl.style.display && assemblyBarEl.style.display !== 'none');
+      bottomDockEl.classList.toggle('has-open-panel', hasDrawer || hasAsm);
+      bottomDockEl.classList.toggle('has-asm-panel', hasAsm);
+    };
     drawerToggleBtn.addEventListener('click', () => {
       const open = drawer.classList.toggle('open');
       drawerToggleBtn.classList.toggle('active', open);
       drawerToggleBtn.textContent = i18n(open ? 'ui.tools_close' : 'ui.tools_open');
+      syncDockPanelClass();
     });
 
     // نظام المفك المتحرك وأزرار البراغي (مع التحقق الفيزيائي من إمكانية الوصول الخلفي)
@@ -1590,7 +1599,21 @@ export async function startApp() {
       });
       topMoreMenuEl.addEventListener('click', (ev) => {
         const btn = ev.target?.closest?.('button');
-        if (btn && ['wsExportBtn', 'wsHelpBtn', 'flowChartBtn', 'hudCleanBtn'].includes(btn.id)) {
+        if (
+          btn &&
+          [
+            'wsExportBtn',
+            'wsHelpBtn',
+            'flowChartBtn',
+            'hudCleanBtn',
+            'assembleBtn',
+            'explodeBtn',
+            'labelsBtn',
+            'wsLockBtn',
+            'wsCoverBtn',
+            'wsFlipBtn'
+          ].includes(btn.id)
+        ) {
           setTopMoreOpen(false);
         }
       });
@@ -1690,6 +1713,7 @@ export async function startApp() {
       if (assemblyBarEl) {
         animatePanelTransition(assemblyBarEl, () => {
           assemblyBarEl.style.display = asmOpen ? 'flex' : 'none';
+          syncDockPanelClass();
         }, { dx: 0, dy: 12 });
       }
       if (asmOpen) {
@@ -2102,7 +2126,8 @@ export async function startApp() {
         if (!drawer.classList.contains('open')) {
           drawer.classList.add('open');
           drawerToggleBtn.classList.add('active');
-          drawerToggleBtn.textContent = 'الأدوات ▴';
+          drawerToggleBtn.textContent = i18n('ui.tools_close');
+          syncDockPanelClass();
         }
       }
     }
@@ -2160,7 +2185,8 @@ export async function startApp() {
           if (!drawer.classList.contains('open')) {
             drawer.classList.add('open');
             drawerToggleBtn.classList.add('active');
-            drawerToggleBtn.textContent = 'الأدوات ▴';
+            drawerToggleBtn.textContent = i18n('ui.tools_close');
+            syncDockPanelClass();
           }
         } else if (hit?.type === 'junctionBox') toggleBoxLid();
         else if (hit?.type === 'probe') {
