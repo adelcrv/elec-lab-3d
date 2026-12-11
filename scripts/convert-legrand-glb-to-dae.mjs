@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const draco3d = require('C:/Users/adel/.gemini/antigravity/brain/f4541922-c8c7-4d2f-b7df-79fe7a790661/scratch/draco-tools/node_modules/draco3dgltf');
+const draco3d = require('draco3dgltf');
 
 const SRC_DIR = path.resolve('android-filament/app/src/main/assets/models/legrand');
 const OUT_DIR = path.resolve('unity/ElectricalLab3D/Assets/Models/Legrand');

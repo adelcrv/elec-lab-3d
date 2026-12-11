@@ -4,8 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 const CAP_ROOT = process.cwd();
 const parentRoot = path.resolve(CAP_ROOT, '..');
-const WEB_SOURCE = process.env.WEB_SOURCE
-  || (fs.existsSync(path.join(parentRoot, 'index.html')) ? parentRoot : 'C:\\Users\\adel\\Desktop\\196565899-98-disjoncteur_406771');
+const WEB_SOURCE = process.env.WEB_SOURCE || parentRoot;
 const WWW_DIR = path.join(CAP_ROOT, 'www');
 const THREE_SRC = path.join(CAP_ROOT, 'node_modules', 'three');
 
